@@ -1,3 +1,13 @@
+## v1.1.2
+
+### Added
+
+- Add brand assets (icon/logo) for HACS
+
+### Fixed
+
+- Add `http` to manifest dependencies to satisfy hassfest validation
+
 ## v1.1.1
 
 Important update: Time-period and power protection configuration migrated from entity-based controls to custom Lovelace cards with dedicated services

@@ -1,5 +1,6 @@
 {
     "name": "Hinen Power",
     "homeassistant": "2025.8.1",
-    "hacs": "2.0.5"
+    "hacs": "2.0.5",
+    "content_in_root": false
 }
