@@ -68,6 +68,7 @@
                 "name": "Work Mode",
                 "state": {
                     "battery_priority": "Battery Priority",
+                    "custom_mode": "Custom Mode",
                     "grid_priority": "Grid Priority",
                     "power_keeping": "Power Keeping",
                     "self_consumption": "Self Consumption",
@@ -134,6 +135,8 @@
                     "evergen": "Evergen",
                     "synergy": "Synergy",
                     "gbb_optimizer": "Gbb Optimizer",
+                    "sunsave": "Sunsave",
+                    "cable_energy": "Cable Energy",
                     "test": "Test"
                 }
             },

@@ -48,7 +48,12 @@ from .const import (
 )
 from .coordinator import HinenDataUpdateCoordinator
 from .entity import HinenDeviceEntity
-from .utils import extract_property_specs, extract_property_value, resolve_enum_percentage_value
+from .utils import (
+    extract_property_specs,
+    extract_property_value,
+    resolve_enum_percentage_value,
+    resolve_enum_value,
+)
 
 
 def _is_property_available(device_detail: dict, key: str) -> bool:
@@ -198,9 +203,10 @@ SENSOR_TYPES = [
         key=VPP_TYPE,
         translation_key=VPP_TYPE,
         available_fn=lambda d: _is_property_available(d, VPP_TYPE),
-        value_fn=lambda device_detail: VPP_TYPE_OPTIONS.get(
-            extract_property_value(device_detail.get(VPP_TYPE)),
-            VPP_TYPE_OPTIONS[VPP_TYPE_NONE]
+        value_fn=lambda device_detail: resolve_enum_value(
+            device_detail.get(VPP_TYPE),
+            VPP_TYPE_OPTIONS,
+            VPP_TYPE_OPTIONS[VPP_TYPE_NONE],
         ),
     ),
     # Battery settable min SOC level (read-only enum sensor)

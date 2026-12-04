@@ -108,6 +108,8 @@
           "evergen": "Evergen",
           "synergy": "Synergy",
           "gbb_optimizer": "Gbb Optimizer",
+          "sunsave": "Sunsave",
+          "cable_energy": "Cable Energy",
           "test": "Test"
         }
       }
@@ -118,6 +120,7 @@
         "state": {
           "self_consumption": "Self Consumption",
           "battery_priority": "Battery Priority",
+          "custom_mode": "Custom Mode",
           "grid_priority": "Grid Priority",
           "time_period": "Time Period",
           "power_keeping": "Power Keeping"

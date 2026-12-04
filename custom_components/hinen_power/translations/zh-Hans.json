@@ -108,6 +108,8 @@
           "evergen": "Evergen",
           "synergy": "Synergy",
           "gbb_optimizer": "Gbb Optimizer",
+          "sunsave": "Sunsave",
+          "cable_energy": "Cable Energy",
           "test": "Test"
         }
       },
@@ -127,6 +129,7 @@
         "state": {
           "self_consumption": "自发自用",
           "battery_priority": "电池优先",
+          "custom_mode": "自定义模式",
           "grid_priority": "并网优先",
           "time_period": "时间段控制",
           "power_keeping": "保电模式"

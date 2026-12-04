@@ -48,6 +48,7 @@ WORK_MODE_BATTERY_PRIORITY = 11
 WORK_MODE_GRID_PRIORITY = 12
 WORK_MODE_TIME_PERIOD = 13
 WORK_MODE_POWER_KEEPING = 14
+WORK_MODE_CUSTOM = 15
 
 # HA-specific translation keys for work modes
 WORK_MODE_OPTIONS = {
@@ -56,6 +57,7 @@ WORK_MODE_OPTIONS = {
     WORK_MODE_GRID_PRIORITY: "grid_priority",
     WORK_MODE_TIME_PERIOD: "time_period",
     WORK_MODE_POWER_KEEPING: "power_keeping",
+    WORK_MODE_CUSTOM: "custom_mode",
 }
 
 WORK_MODE_SETTING = "work_mode_setting"
@@ -89,6 +91,8 @@ VPP_TYPE_NONE = 0
 VPP_TYPE_EVERGEN = 1
 VPP_TYPE_SYNERGY = 3
 VPP_TYPE_GBB_OPTIMIZER = 5
+VPP_TYPE_SUNSAVE = 6
+VPP_TYPE_CABLE_ENERGY = 7
 VPP_TYPE_TEST = 100
 
 VPP_TYPE_OPTIONS = {
@@ -96,6 +100,8 @@ VPP_TYPE_OPTIONS = {
     VPP_TYPE_EVERGEN: "evergen",
     VPP_TYPE_SYNERGY: "synergy",
     VPP_TYPE_GBB_OPTIMIZER: "gbb_optimizer",
+    VPP_TYPE_SUNSAVE: "sunsave",
+    VPP_TYPE_CABLE_ENERGY: "cable_energy",
     VPP_TYPE_TEST: "test",
 }
 

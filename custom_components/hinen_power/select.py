@@ -24,7 +24,7 @@ from .const import (
 )
 from .coordinator import HinenDataUpdateCoordinator
 from .entity import HinenDeviceEntity
-from .utils import extract_property_value
+from .utils import extract_property_value, resolve_enum_options
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,10 +72,28 @@ class HinenWorkModeSelect(HinenDeviceEntity, SelectEntity):
 
     entity_description: HinenSelectEntityDescription
 
+    def _options_by_value(self) -> dict[int, str]:
+        """Return device-supported options keyed by API value."""
+        device_data = self.coordinator.data.get(self._device_id, {})
+        work_mode_data = device_data.get(WORK_MODE_SETTING)
+        options = resolve_enum_options(work_mode_data, WORK_MODE_OPTIONS)
+        options.pop(WORK_MODE_NONE, None)
+        current_mode = extract_property_value(work_mode_data)
+        if current_mode == WORK_MODE_NONE:
+            current_mode = WORK_MODE_SELF_CONSUMPTION
+        if current_mode in WORK_MODE_OPTIONS:
+            options.setdefault(current_mode, WORK_MODE_OPTIONS[current_mode])
+        return options
+
     @property
     def available(self) -> bool:
         """Return if the entity is available."""
         return True
+
+    @property
+    def options(self) -> list[str]:
+        """Return options supported by the device."""
+        return list(self._options_by_value().values())
 
     @property
     def current_option(self) -> str | None:
@@ -93,12 +111,14 @@ class HinenWorkModeSelect(HinenDeviceEntity, SelectEntity):
         # API mode 0 (WORK_MODE_NONE) maps to self_consumption for display purposes
         if mode == WORK_MODE_NONE:
             mode = WORK_MODE_SELF_CONSUMPTION
-        return WORK_MODE_OPTIONS.get(mode, WORK_MODE_OPTIONS[WORK_MODE_SELF_CONSUMPTION])
+        return self._options_by_value().get(
+            mode, WORK_MODE_OPTIONS[WORK_MODE_SELF_CONSUMPTION]
+        )
 
     async def async_select_option(self, option: str) -> None:
         """Change the work mode."""
         mode_value = None
-        for key, value in WORK_MODE_OPTIONS.items():
+        for key, value in self._options_by_value().items():
             if value == option:
                 mode_value = key
                 break
