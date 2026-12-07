@@ -252,6 +252,12 @@
     }
   },
   "exceptions": {
+    "auth_failed": {
+      "message": "Authentication failed. Please reauthenticate the Hinen Power integration."
+    },
+    "update_failed": {
+      "message": "Failed to update Hinen Power data."
+    },
     "start_time_equal_or_after_end_time": {
       "message": "Start time ({start_time}) must be before end time ({end_time}) for Period {period}"
     },

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from hinen_open_api import HinenOpen
+from homeassistant.const import ATTR_SERIAL_NUMBER
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -31,9 +32,16 @@ class HinenDeviceEntity(CoordinatorEntity[HinenDataUpdateCoordinator]):
             f"{coordinator.config_entry.entry_id}_{device_id}_{description.key}"
         )
         self._device_id = device_id
+        device_data = coordinator.data.get(device_id, {})
         self._attr_device_info = DeviceInfo(
             entry_type=DeviceEntryType.SERVICE,
             identifiers={(DOMAIN, f"{coordinator.config_entry.entry_id}_{device_id}")},
             manufacturer=MANUFACTURER,
-            name=f"{coordinator.data[device_id][ATTR_DEVICE_NAME]}",
+            name=device_data.get(ATTR_DEVICE_NAME),
+            serial_number=device_data.get(ATTR_SERIAL_NUMBER),
         )
+
+    @property
+    def available(self) -> bool:
+        """Return if the device is present in coordinator data."""
+        return super().available and self._device_id in self.coordinator.data

@@ -82,8 +82,7 @@
                 "state": {
                     "normal": "NORMAL",
                     "alarm": "ALARM",
-                    "error": "ERROR",
-                    "unknown": "UNKNOWN"
+                    "error": "ERROR"
                 }
             },
             "cumulative_consumption": {
@@ -100,8 +99,7 @@
                 "state": {
                     "off": "OFF",
                     "normal": "NORMAL",
-                    "sleep": "SLEEP",
-                    "unknown": "UNKNOWN"
+                    "sleep": "SLEEP"
                 }
             },
             "total_charging_energy": {
@@ -152,6 +150,12 @@
         }
     },
     "exceptions": {
+        "auth_failed": {
+            "message": "Authentication failed. Please reauthenticate the Hinen Power integration."
+        },
+        "update_failed": {
+            "message": "Failed to update Hinen Power data."
+        },
         "period_start_after_end": {
             "message": "Period {period_idx} start time ({start}) must be before end time ({end})"
         },

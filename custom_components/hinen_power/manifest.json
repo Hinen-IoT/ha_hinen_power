@@ -2,6 +2,7 @@
   "domain": "hinen_power",
   "name": "Hinen Power",
   "codeowners": ["@Hinen-WeiFeng"],
+  "categories": ["energy.solar_batteries"],
   "config_flow": true,
   "dependencies": ["application_credentials", "http"],
   "documentation": "https://github.com/Hinen-IoT/ha_hinen_power/blob/main/README.md",

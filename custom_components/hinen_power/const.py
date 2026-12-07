@@ -3,11 +3,9 @@
 import logging
 
 DOMAIN = "hinen_power"
-MANUFACTURER = "hinen"
+MANUFACTURER = "Hinen"
 
 CONF_DEVICES = "devices"
-COORDINATOR = "coordinator"
-AUTH = "auth"
 HOST = "host"
 
 LOGGER = logging.getLogger(__package__)

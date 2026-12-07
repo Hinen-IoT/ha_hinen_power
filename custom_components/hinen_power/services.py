@@ -12,10 +12,8 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
-    AUTH,
     CD_PERIOD_TIMES2,
     CD_PERIOD_WEEK_SUPPORT,
-    COORDINATOR,
     DOMAIN,
     PERIOD_AC_ENABLE,
     PERIOD_ENABLE,
@@ -32,6 +30,7 @@ from .const import (
     SERVICE_SET_PERIOD_TIMES2,
     SERVICE_SET_POWER_PROTECTION_MODE_TIME_PERIOD,
 )
+from .coordinator import HinenPowerRuntimeData
 from .utils import extract_property_specs, extract_property_value
 
 _LOGGER = logging.getLogger(__name__)
@@ -297,22 +296,25 @@ def _validate_power_protection_periods(
 
 # --- Common handlers ---
 
-def _find_entry_data_for_device(hass: HomeAssistant, device_id: str) -> dict:
-    """Find entry data containing the given device_id.
+def _find_runtime_data_for_device(
+    hass: HomeAssistant, device_id: str
+) -> HinenPowerRuntimeData:
+    """Find runtime data containing the given device_id.
 
     Args:
         hass: Home Assistant instance
         device_id: Device identifier to search for
 
     Returns:
-        The entry_data dict containing AUTH and COORDINATOR for this device
+        The runtime data containing coordinator and auth for this device
 
     Raises:
         ServiceValidationError: If device_id is not found in any entry
     """
-    for entry_data in hass.data.get(DOMAIN, {}).values():
-        if device_id in entry_data[COORDINATOR].data:
-            return entry_data
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        runtime_data = getattr(entry, "runtime_data", None)
+        if runtime_data and device_id in runtime_data.coordinator.data:
+            return runtime_data
 
     raise ServiceValidationError(
         translation_domain=DOMAIN,
@@ -322,7 +324,7 @@ def _find_entry_data_for_device(hass: HomeAssistant, device_id: str) -> dict:
 
 
 async def _write_periods_and_broadcast(
-    target_entry_data: dict,
+    target_runtime_data: HinenPowerRuntimeData,
     device_id: str,
     periods: list,
     property_key: str,
@@ -332,15 +334,15 @@ async def _write_periods_and_broadcast(
     """Write periods to device via API and broadcast update to coordinator.
 
     Args:
-        target_entry_data: Entry data containing AUTH and COORDINATOR
+        target_runtime_data: Runtime data containing coordinator and auth
         device_id: Device identifier
         periods: List of period configurations to write
         property_key: Property constant (e.g. CD_PERIOD_TIMES2)
         translation_key_failure: Translation key for HomeAssistantError on failure
         log_context: Context string for logging
     """
-    hinen_open = await target_entry_data[AUTH].get_resource()
-    coordinator = target_entry_data[COORDINATOR]
+    hinen_open = await target_runtime_data.auth.get_resource()
+    coordinator = target_runtime_data.coordinator
 
     try:
         await hinen_open.set_property(periods, device_id, PROPERTIES[property_key])
@@ -389,12 +391,12 @@ async def _handle_set_period_times2(call: ServiceCall) -> None:
     device_id = call.data["device_id"]
     periods_data = call.data["periods"]
 
-    target_entry_data = _find_entry_data_for_device(hass, device_id)
+    target_runtime_data = _find_runtime_data_for_device(hass, device_id)
 
     periods = [dict(p) for p in periods_data]
 
     # Check if device supports week configuration (CDPeriodWeekSupport: 0 or 1)
-    device_data = target_entry_data[COORDINATOR].data.get(device_id, {})
+    device_data = target_runtime_data.coordinator.data.get(device_id, {})
     week_support_prop = device_data.get(CD_PERIOD_WEEK_SUPPORT)
     week_support = bool(extract_property_value(week_support_prop)) if week_support_prop else False
 
@@ -416,7 +418,7 @@ async def _handle_set_period_times2(call: ServiceCall) -> None:
     )
 
     await _write_periods_and_broadcast(
-        target_entry_data,
+        target_runtime_data,
         device_id,
         periods,
         CD_PERIOD_TIMES2,
@@ -431,15 +433,15 @@ async def _handle_set_power_protection_mode_time_period(call: ServiceCall) -> No
     device_id = call.data["device_id"]
     periods_data = call.data["periods"]
 
-    target_entry_data = _find_entry_data_for_device(hass, device_id)
+    target_runtime_data = _find_runtime_data_for_device(hass, device_id)
 
     periods = [dict(p) for p in periods_data]
 
     # Extract device-specific specs for precise validation
     pp_data = (
-        target_entry_data[COORDINATOR]
-        .data.get(device_id, {})
-        .get(POWER_PROTECTION_MODE_TIME_PERIOD)
+        target_runtime_data.coordinator.data.get(device_id, {}).get(
+            POWER_PROTECTION_MODE_TIME_PERIOD
+        )
     )
     device_specs = extract_property_specs(pp_data)
 
@@ -448,7 +450,7 @@ async def _handle_set_power_protection_mode_time_period(call: ServiceCall) -> No
     _LOGGER.debug("[Hinen Service] Power protection periods: %s", periods)
 
     await _write_periods_and_broadcast(
-        target_entry_data,
+        target_runtime_data,
         device_id,
         periods,
         POWER_PROTECTION_MODE_TIME_PERIOD,

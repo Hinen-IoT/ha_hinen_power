@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -10,7 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_ID, ATTR_SERIAL_NUMBER
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .auth_config import AsyncConfigEntryAuth
 from .const import (
@@ -46,6 +47,7 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Fetch data from Hinen."""
         hinen_open = await self._auth.get_resource()
         res = {}
+        failed_devices = {}
         device_ids = self.config_entry.options[CONF_DEVICES]
         for device_id in device_ids:
             try:
@@ -79,13 +81,26 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         },
                     }
             except UnauthorizedError as err:
-                raise ConfigEntryAuthFailed from err
+                raise ConfigEntryAuthFailed(
+                    translation_domain=DOMAIN,
+                    translation_key="auth_failed",
+                ) from err
             except HinenBackendError as err:
-                LOGGER.warning(
-                    "Failed to fetch details for device %s: %s", device_id, err
-                )
+                failed_devices[device_id] = str(err)
+
+        if failed_devices:
+            LOGGER.warning("Failed to update devices: %s", failed_devices)
+        if device_ids and not res:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+            )
         return res
 
-    async def async_update_data(self) -> dict[str, Any]:
-        """Fetch data from Hinen."""
-        return await self._async_update_data()
+
+@dataclass
+class HinenPowerRuntimeData:
+    """Hinen Power runtime data."""
+
+    coordinator: HinenDataUpdateCoordinator
+    auth: AsyncConfigEntryAuth

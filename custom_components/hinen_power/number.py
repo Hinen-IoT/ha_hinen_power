@@ -16,11 +16,9 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
-    AUTH,
     BAT_CHG_MAX_SOC,
     BAT_SETTABLE_MIN_SOC_LEVEL,
     CHARGE_STOP_SOC,
-    COORDINATOR,
     DOMAIN,
     GRID_FIRST_STOP_SOC,
     LOAD_FIRST_STOP_SOC,
@@ -87,16 +85,14 @@ NUMBER_TYPES = [
 ]
 
 
-async def async_setup_entry(
+async def async_setup_entry(  # pylint: disable=unused-argument
     hass: HomeAssistant,
     entry: ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the Hinen number."""
-    coordinator: HinenDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
-        COORDINATOR
-    ]
-    hinen_open: HinenOpen = hass.data[DOMAIN][entry.entry_id][AUTH].hinen_open
+    coordinator: HinenDataUpdateCoordinator = entry.runtime_data.coordinator
+    hinen_open: HinenOpen = entry.runtime_data.auth.hinen_open
 
     entities: list = []
     for device_id in coordinator.data:
@@ -114,11 +110,6 @@ class HinenNumber(HinenDeviceEntity, NumberEntity):
     """Representation of a Hinen load first stop SOC number."""
 
     entity_description: HinenNumberEntityDescription
-
-    @property
-    def available(self) -> bool:
-        """Return if the entity is available."""
-        return True
 
     def _verify_value_in_range(self, value: float) -> None:
         """Skip framework range check for SOC entities."""

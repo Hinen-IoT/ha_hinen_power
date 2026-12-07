@@ -13,9 +13,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
-    AUTH,
-    COORDINATOR,
-    DOMAIN,
     PROPERTIES,
     WORK_MODE_NONE,
     WORK_MODE_OPTIONS,
@@ -44,16 +41,14 @@ SELECT_TYPES = [
 ]
 
 
-async def async_setup_entry(
+async def async_setup_entry(  # pylint: disable=unused-argument
     hass: HomeAssistant,
     entry: ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the Hinen select."""
-    coordinator: HinenDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
-        COORDINATOR
-    ]
-    hinen_open: HinenOpen = hass.data[DOMAIN][entry.entry_id][AUTH].hinen_open
+    coordinator: HinenDataUpdateCoordinator = entry.runtime_data.coordinator
+    hinen_open: HinenOpen = entry.runtime_data.auth.hinen_open
 
     entities: list = []
     for device_id in coordinator.data:
@@ -84,11 +79,6 @@ class HinenWorkModeSelect(HinenDeviceEntity, SelectEntity):
         if current_mode in WORK_MODE_OPTIONS:
             options.setdefault(current_mode, WORK_MODE_OPTIONS[current_mode])
         return options
-
-    @property
-    def available(self) -> bool:
-        """Return if the entity is available."""
-        return True
 
     @property
     def options(self) -> list[str]:

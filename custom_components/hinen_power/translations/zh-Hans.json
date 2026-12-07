@@ -55,8 +55,7 @@
         "state": {
             "normal": "正常",
             "alarm": "告警",
-            "error": "故障",
-            "unknown": "未知状态"
+            "error": "故障"
         }
       },
       "status": {
@@ -64,8 +63,7 @@
         "state": {
             "off": "离线",
             "normal": "在线",
-            "sleep": "睡眠",
-            "unknown": "未知状态"
+            "sleep": "睡眠"
         }
       },
       "cumulative_consumption":{
@@ -152,6 +150,12 @@
     }
   },
   "exceptions": {
+    "auth_failed": {
+      "message": "认证失败，请重新认证 Hinen Power 集成。"
+    },
+    "update_failed": {
+      "message": "更新 Hinen Power 数据失败。"
+    },
     "period_start_after_end": {
       "message": "周期{period_idx}的开始时间({start})必须在结束时间({end})之前"
     },

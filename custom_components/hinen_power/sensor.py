@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 
 from hinen_open_api import HinenOpen
@@ -23,17 +24,14 @@ from homeassistant.helpers.typing import StateType
 from .const import (
     ATTR_ALERT_STATUS,
     ATTR_STATUS,
-    AUTH,
     BAT_SETTABLE_MIN_SOC_LEVEL,
     BATTERY_POWER,
     CD_PERIOD_TIMES2,
     CD_PERIOD_WEEK_SUPPORT,
-    COORDINATOR,
     CUMULATIVE_CONSUMPTION,
     CUMULATIVE_ENERGY_PURCHASED,
     CUMULATIVE_GRID_FEED_IN,
     CUMULATIVE_PRODUCTION_ACTIVE,
-    DOMAIN,
     GENERATION_POWER,
     GRID_TOTAL_POWER,
     POWER_PROTECTION_HELPER_SENSOR_KEY,
@@ -75,22 +73,51 @@ class HinenSensorEntityDescription(SensorEntityDescription):
     value_fn: Callable[[Any], StateType]
 
 
+REPORTED_OPTIONS = {
+    DeviceStatus: [
+        status.name.lower()
+        for status in DeviceStatus
+        if status.name.lower() != "unknown"
+    ],
+    DeviceAlertStatus: [
+        status.name.lower()
+        for status in DeviceAlertStatus
+        if status.name.lower() != "unknown"
+    ],
+}
+
+
+def _enum_value(enum_cls: type[Enum], value: Any) -> StateType:
+    """Return the lowercased enum name, unknown values return None."""
+    if value is None:
+        return None
+    try:
+        name = enum_cls(value).name.lower()
+    except (TypeError, ValueError):
+        return None
+    return None if name == "unknown" else name
+
+
 SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=ATTR_STATUS,
         translation_key=ATTR_STATUS,
+        device_class=SensorDeviceClass.ENUM,
+        options=REPORTED_OPTIONS[DeviceStatus],
         available_fn=lambda d: _is_property_available(d, ATTR_STATUS),
-        value_fn=lambda device_detail: DeviceStatus.from_value(
-            device_detail[ATTR_STATUS]
-        ).name.lower(),
+        value_fn=lambda device_detail: _enum_value(
+            DeviceStatus, device_detail.get(ATTR_STATUS)
+        ),
     ),
     HinenSensorEntityDescription(
         key=ATTR_ALERT_STATUS,
         translation_key=ATTR_ALERT_STATUS,
+        device_class=SensorDeviceClass.ENUM,
+        options=REPORTED_OPTIONS[DeviceAlertStatus],
         available_fn=lambda d: _is_property_available(d, ATTR_ALERT_STATUS),
-        value_fn=lambda device_detail: DeviceAlertStatus.from_value(
-            device_detail[ATTR_ALERT_STATUS]
-        ).name.lower(),
+        value_fn=lambda device_detail: _enum_value(
+            DeviceAlertStatus, device_detail.get(ATTR_ALERT_STATUS)
+        ),
     ),
     # Power sensors
     HinenSensorEntityDescription(
@@ -245,16 +272,14 @@ POWER_PROTECTION_HELPER_TYPE = HinenPowerProtectionHelperDescription(
 )
 
 
-async def async_setup_entry(
+async def async_setup_entry(  # pylint: disable=unused-argument
     hass: HomeAssistant,
     entry: ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the Hinen sensor."""
-    coordinator: HinenDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
-        COORDINATOR
-    ]
-    hinen_open: HinenOpen = hass.data[DOMAIN][entry.entry_id][AUTH].hinen_open
+    coordinator: HinenDataUpdateCoordinator = entry.runtime_data.coordinator
+    hinen_open: HinenOpen = entry.runtime_data.auth.hinen_open
 
     entities: list = []
     for device_id in coordinator.data:
@@ -288,11 +313,6 @@ class HinenSensor(HinenDeviceEntity, SensorEntity):
     """Representation of a Hinen sensor."""
 
     entity_description: HinenSensorEntityDescription
-
-    @property
-    def available(self) -> bool:
-        """Return if the entity is available."""
-        return super().available
 
     @property
     def native_value(self) -> StateType:
