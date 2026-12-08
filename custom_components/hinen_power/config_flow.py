@@ -7,39 +7,41 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-from hinen_open_api import HinenOpen
-from hinen_open_api.exceptions import ForbiddenError
-from homeassistant.components.application_credentials import ClientCredential
+from hinen_open_api import HinenOpen, HinenPublic
+from hinen_open_api.exceptions import ForbiddenError, HinenAPIError
+from homeassistant.components.application_credentials import (
+    ClientCredential,
+    async_import_client_credential,
+)
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
-    ConfigEntry,
     ConfigFlowResult,
-    OptionsFlow,
 )
 from homeassistant.const import CONF_ACCESS_TOKEN, CONF_CLIENT_ID, CONF_CLIENT_SECRET, CONF_TOKEN
-from homeassistant.core import callback
 from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
-    SelectOptionDict,
-    SelectSelector,
-    SelectSelectorConfig,
+    BooleanSelector,
+    CountrySelector,
+    CountrySelectorConfig,
 )
 
 from . import application_credentials
-from .auth_config import HinenOAuth2AuthorizeCallbackView
+from .auth_config import HinenImplementation
 from .const import (
     ATTR_AUTH_LANGUAGE,
-    ATTR_REDIRECTION_URL,
+    ATTR_REGION_CODE,
     DEFAULT_HINEN_LANGUAGE,
     FEEDBACK_URL_TEMPLATE,
     HA_LANGUAGE_TO_HINEN,
-    CONF_DEVICES,
     DOMAIN,
     HOST,
     LOGGER,
     SUPPORTED_LANGUAGES,
 )
+
+OAUTH_CREDENTIAL_NAME = "Hinen Power"
+CONF_USE_EXISTING_CREDENTIAL = "use_existing_credential"
 
 
 class OAuth2FlowHandler(
@@ -53,14 +55,16 @@ class OAuth2FlowHandler(
     DOMAIN = DOMAIN
 
     _hinen_open: HinenOpen | None = None
+    _language: str | None = None
+    _region_code: str | None = None
+    _existing_implementations: dict[
+        str, config_entry_oauth2_flow.AbstractOAuth2Implementation
+    ]
 
-    @staticmethod
-    @callback
-    def async_get_options_flow(
-        config_entry: ConfigEntry,  # pylint: disable=unused-argument
-    ) -> HinenOpenFlowHandler:
-        """Get the options flow for this handler."""
-        return HinenOpenFlowHandler()
+    def __init__(self) -> None:
+        """Initialize the OAuth2 flow handler."""
+        super().__init__()
+        self._existing_implementations = {}
 
     @property
     def logger(self) -> logging.Logger:
@@ -70,40 +74,113 @@ class OAuth2FlowHandler(
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
         """Handle a flow start."""
         if user_input is not None:
-            self.hass.data[ATTR_AUTH_LANGUAGE] = user_input[ATTR_AUTH_LANGUAGE]
-            self.hass.data[ATTR_REDIRECTION_URL] = user_input[ATTR_REDIRECTION_URL]
-            credential: ClientCredential = ClientCredential(
-                user_input[CONF_CLIENT_ID], user_input[CONF_CLIENT_SECRET]
-            )
-            self.hass.http.register_view(HinenOAuth2AuthorizeCallbackView())
-            hinen_auth_impl: config_entry_oauth2_flow.AbstractOAuth2Implementation = (
-                await application_credentials.async_get_auth_implementation(
-                    self.hass, DOMAIN, credential
+            self._language = user_input[ATTR_AUTH_LANGUAGE]
+            self._region_code = user_input[ATTR_REGION_CODE]
+            if CONF_CLIENT_ID in user_input:
+                await self._async_create_credential(user_input)
+                return await self.async_step_auth()
+            if (
+                user_input.get(CONF_USE_EXISTING_CREDENTIAL, True)
+                and self._existing_implementations
+            ):
+                self.flow_impl = next(
+                    iter(self._existing_implementations.values())
                 )
-            )
+                return await self.async_step_auth()
+            return await self.async_step_credentials()
 
-            self.flow_impl = hinen_auth_impl
-            config_entry_oauth2_flow.async_register_implementation(
-                self.hass, DOMAIN, hinen_auth_impl
-            )
-            return await super().async_step_auth()
+        try:
+            country_codes = await self._get_country_list()
+        except HinenAPIError as err:
+            LOGGER.error("Failed to fetch country list: %s", err)
+            return self.async_abort(reason="failed_to_fetch_countries")
 
-        language = HA_LANGUAGE_TO_HINEN.get(self.hass.config.language, DEFAULT_HINEN_LANGUAGE)
+        self._existing_implementations = (
+            await self._async_get_existing_implementations()
+        )
+        language = HA_LANGUAGE_TO_HINEN.get(
+            self.hass.config.language, DEFAULT_HINEN_LANGUAGE
+        )
         apply_url = FEEDBACK_URL_TEMPLATE.format(language)
+        fields: dict[Any, Any] = {
+            vol.Required(ATTR_AUTH_LANGUAGE): vol.In(dict(SUPPORTED_LANGUAGES)),
+            vol.Required(ATTR_REGION_CODE): CountrySelector(
+                CountrySelectorConfig(countries=country_codes)
+            ),
+        }
+        if self._existing_implementations:
+            fields[
+                vol.Required(CONF_USE_EXISTING_CREDENTIAL, default=True)
+            ] = BooleanSelector()
+        else:
+            fields[vol.Required(CONF_CLIENT_ID)] = str
+            fields[vol.Required(CONF_CLIENT_SECRET)] = str
+
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(ATTR_AUTH_LANGUAGE): vol.In(dict(SUPPORTED_LANGUAGES)),
-                    vol.Required(CONF_CLIENT_ID): str,
-                    vol.Required(CONF_CLIENT_SECRET): str,
-                    vol.Required(
-                        ATTR_REDIRECTION_URL, default="http://127.0.0.1:8123"
-                    ): str,
-                }
-            ),
+            data_schema=vol.Schema(fields),
             description_placeholders={"apply_url": apply_url},
         )
+
+    async def async_step_credentials(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Collect new application credentials."""
+        if user_input is not None:
+            await self._async_create_credential(user_input)
+            return await self.async_step_auth()
+
+        return self.async_show_form(
+            step_id="credentials",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_CLIENT_ID): str,
+                    vol.Required(CONF_CLIENT_SECRET): str,
+                }
+            ),
+        )
+
+    async def _async_get_existing_implementations(
+        self,
+    ) -> dict[str, config_entry_oauth2_flow.AbstractOAuth2Implementation]:
+        """Return configured OAuth implementations."""
+        try:
+            return await config_entry_oauth2_flow.async_get_implementations(
+                self.hass, DOMAIN
+            )
+        except config_entry_oauth2_flow.ImplementationUnavailableError:
+            return {}
+
+    async def _async_create_credential(self, user_input: dict[str, Any]) -> None:
+        """Import a new credential and create its OAuth implementation."""
+        credential: ClientCredential = ClientCredential(
+            user_input[CONF_CLIENT_ID],
+            user_input[CONF_CLIENT_SECRET],
+            name=OAUTH_CREDENTIAL_NAME,
+        )
+        await async_import_client_credential(
+            self.hass, DOMAIN, credential, DOMAIN
+        )
+        self.flow_impl = (
+            await application_credentials.async_get_auth_implementation(
+                self.hass, DOMAIN, credential
+            )
+        )
+
+    async def async_step_auth(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle the OAuth2 authentication step."""
+        if isinstance(self.flow_impl, HinenImplementation):
+            self.flow_impl.language = self._language
+            self.flow_impl.region_code = self._region_code
+        return await super().async_step_auth(user_input)
+
+    async def _get_country_list(self) -> list[str]:
+        """Fetch the list of supported country codes."""
+        hinen_public = HinenPublic(session=async_get_clientsession(self.hass))
+        countries = await hinen_public.get_country_list()
+        return [country["code"] for country in countries]
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any] # pylint: disable=unused-argument
@@ -156,7 +233,10 @@ class OAuth2FlowHandler(
         if self.source != SOURCE_REAUTH:
             self._abort_if_unique_id_configured()
 
-            return await self.async_step_devices()
+            return self.async_create_entry(
+                title=self._title,
+                data=self._data,
+            )
 
         self._abort_if_unique_id_mismatch(
             reason="wrong_account",
@@ -164,97 +244,3 @@ class OAuth2FlowHandler(
         )
 
         return self.async_update_reload_and_abort(self._get_reauth_entry(), data=data)
-
-    async def async_step_devices(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Select which device info to track."""
-        if user_input:
-            return self.async_create_entry(
-                title=self._title,
-                data=self._data,
-                options=user_input,
-            )
-        hinen_open = await self.get_resource(
-            self._data[CONF_TOKEN][CONF_ACCESS_TOKEN], self._data[CONF_TOKEN][HOST]
-        )
-
-        device_infos = [
-            device_info async for device_info in hinen_open.get_device_infos()
-        ]
-
-        selectable_devices = [
-            SelectOptionDict(
-                value=str(device_info.id),
-                label=f"{device_info.device_name},{device_info.serial_number}",
-            )
-            for device_info in device_infos
-        ]
-
-        return self.async_show_form(
-            step_id="devices",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_DEVICES): SelectSelector(
-                        SelectSelectorConfig(options=selectable_devices, multiple=True)
-                    ),
-                }
-            ),
-        )
-
-
-class HinenOpenFlowHandler(OptionsFlow):
-    """Hinen Open Options flow handler."""
-
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Initialize form."""
-        if user_input is not None:
-            return self.async_create_entry(
-                title=self.config_entry.title,
-                data=user_input,
-            )
-
-        hinen_open = HinenOpen(
-            self.config_entry.data[CONF_TOKEN][HOST],
-            session=async_get_clientsession(self.hass),
-        )
-        await hinen_open.set_user_authentication(
-            self.config_entry.data[CONF_TOKEN][CONF_ACCESS_TOKEN],
-            self.config_entry.data[CONF_TOKEN]["refresh_token"],
-        )
-
-        # Get user's own devices
-        device_infos = [
-            device_info async for device_info in hinen_open.get_device_infos()
-        ]
-        if not device_infos:
-            return self.async_abort(
-                reason="no_device",
-            )
-
-        # Start with user's own channels
-        selectable_devices = [
-            SelectOptionDict(
-                value=str(device_info.id),
-                label=f"{device_info.device_name},{device_info.serial_number}",
-            )
-            for device_info in device_infos
-        ]
-
-        return self.async_show_form(
-            step_id="init",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(
-                    {
-                        vol.Required(CONF_DEVICES): SelectSelector(
-                            SelectSelectorConfig(
-                                options=selectable_devices, multiple=True
-                            )
-                        ),
-                    }
-                ),
-                self.config_entry.options,
-            ),
-        )

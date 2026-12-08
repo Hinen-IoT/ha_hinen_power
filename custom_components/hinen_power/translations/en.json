@@ -3,6 +3,7 @@
         "abort": {
             "access_not_configured": "Please read the message below from the Hinen service:\n\n{message}",
             "already_configured": "Account is already configured",
+            "failed_to_fetch_countries": "Failed to fetch country list. Please check your network connection and try again.",
             "no_device": "Please create a Hinen Device to be able to use the integration",
             "oauth_error": "Received invalid token data.",
             "oauth_failed": "Error while obtaining access token.",
@@ -17,15 +18,6 @@
             "invalid_auth": "Invalid authentication"
         },
         "step": {
-            "devices": {
-                "data": {
-                    "devices": "Hinen devices"
-                },
-                "data_description": {
-                    "devices": ""
-                },
-                "description": "Select the device you want to add."
-            },
             "reauth_confirm": {
                 "description": "The Hinen integration needs to re-authenticate your account",
                 "title": "Authentication expired for {name}"
@@ -33,18 +25,31 @@
             "user": {
                 "data": {
                     "page_language": "Certification page language",
-                    "redirection_url": "Redirect address",
+                    "region_code": "Region",
+                    "client_id": "Client ID",
+                    "client_secret": "Client Secret",
+                    "use_existing_credential": "Use existing credential"
+                },
+                "data_description": {
+                    "page_language": "",
+                    "region_code": "Select the region where your Hinen devices are located.",
+                    "client_id": "",
+                    "client_secret": "",
+                    "use_existing_credential": "Disable to enter new client credentials."
+                },
+                "description": "1. Your Hinen user information and device information will be stored in your Home Assistant system. Hinen cannot guarantee the security of the Home Assistant storage mechanism. You are responsible for preventing your information from being stolen. \r\n2. This integration is maintained by the open source community and may have stability issues or other issues. When you encounter related issues with this integration, you should seek help from the open source community rather than contact Hinen customer service. \r\n3. You need to have some technical capabilities to maintain your local operating environment, and this integration is not friendly to novice users. \r\n4. Please read README carefully before using this integration. \r\n5. In order for users to use the integration stably and avoid interface abuse, this integration is only allowed in Home Assistant. Please refer to LICENSE for details.\r\n6. To apply for Client ID and Client Secret, please visit [Developer Portal]({apply_url}).",
+                "title": "Authentication jump settings"
+            },
+            "credentials": {
+                "data": {
                     "client_id": "Client ID",
                     "client_secret": "Client Secret"
                 },
                 "data_description": {
-                    "page_language": "",
-                    "redirection_url": "",
                     "client_id": "",
                     "client_secret": ""
                 },
-                "description": "1. Your Hinen user information and device information will be stored in your Home Assistant system. Hinen cannot guarantee the security of the Home Assistant storage mechanism. You are responsible for preventing your information from being stolen. \r\n2. This integration is maintained by the open source community and may have stability issues or other issues. When you encounter related issues with this integration, you should seek help from the open source community rather than contact Hinen customer service. \r\n3. You need to have some technical capabilities to maintain your local operating environment, and this integration is not friendly to novice users. \r\n4. Please read README carefully before using this integration. \r\n5. In order for users to use the integration stably and avoid interface abuse, this integration is only allowed in Home Assistant. Please refer to LICENSE for details.\r\n6. To apply for Client ID and Client Secret, please visit [Developer Portal]({apply_url}).",
-                "title": "Authentication jump settings"
+                "title": "Hinen Power credentials"
             }
         }
     },
@@ -200,22 +205,6 @@
         },
         "soc_out_of_spec_range": {
             "message": "SOC value ({value}) for {entity} must be between {min} and {max}"
-        }
-    },
-    "options": {
-        "abort": {
-            "no_device": "Please create a Hinen Device to be able to use the integration"
-        },
-        "step": {
-            "init": {
-                "data": {
-                    "devices": "Hinen devices"
-                },
-                "data_description": {
-                    "devices": ""
-                },
-                "description": "Select the device you want to add."
-            }
         }
     }
 }

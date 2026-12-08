@@ -6,7 +6,6 @@ import logging
 
 from aiohttp.client_exceptions import ClientError, ClientResponseError
 
-from homeassistant.components.application_credentials import ClientCredential
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -14,13 +13,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.config_entry_oauth2_flow import (
-    AbstractOAuth2Implementation,
     OAuth2Session,
     async_get_config_entry_implementation,
-    async_register_implementation,
 )
 
-from . import application_credentials
 from .auth_config import AsyncConfigEntryAuth
 from .const import DOMAIN
 from .coordinator import HinenDataUpdateCoordinator, HinenPowerRuntimeData
@@ -35,17 +31,12 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> bool:
     """Set up the Hinen Auth component."""
-    credential: ClientCredential = ClientCredential(
-        entry.data["token"]["client_id"], entry.data["token"]["client_secret"]
-    )
-
-    hinen_auth_impl: AbstractOAuth2Implementation = (
-        await application_credentials.async_get_auth_implementation(
-            hass, DOMAIN, credential
+    token = entry.data["token"]
+    if "client_id" in token or "client_secret" in token:
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN,
+            translation_key="auth_failed",
         )
-    )
-
-    async_register_implementation(hass, DOMAIN, hinen_auth_impl)
 
     implementation = await async_get_config_entry_implementation(hass, entry)
     session = OAuth2Session(hass, entry, implementation)
@@ -55,7 +46,8 @@ async def async_setup_entry(
     except ClientResponseError as err:
         if 400 <= err.status < 500:
             raise ConfigEntryAuthFailed(
-                "OAuth session is not valid, reauth required"
+                translation_domain=DOMAIN,
+                translation_key="auth_failed",
             ) from err
         raise ConfigEntryNotReady from err
     except ClientError as err:

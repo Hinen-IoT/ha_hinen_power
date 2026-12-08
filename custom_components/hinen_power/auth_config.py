@@ -1,28 +1,24 @@
-"""API for hello auth bound to Home Assistant OAuth."""
+"""Authentication for Hinen Power using Home Assistant OAuth2."""
 
 import logging
-import secrets
 from json import JSONDecodeError
 from typing import Any, cast
 
-import jwt
-from aiohttp import ClientError, web
+from aiohttp import ClientError
 from hinen_open_api import HinenOpen
 from hinen_open_api.utils import RespUtil
-from homeassistant.components.application_credentials import AuthImplementation
+from homeassistant.components.application_credentials import (
+    AuthImplementation,
+    AuthorizationServer,
+    ClientCredential,
+)
 from homeassistant.const import CONF_ACCESS_TOKEN
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_entry_oauth2_flow, http
+from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from yarl import URL
 
-from .const import (
-    ATTR_AUTH_LANGUAGE,
-    ATTR_REDIRECTION_URL,
-    ATTR_REGION_CODE,
-    HOST,
-    REGION_CODE,
-)
+from .const import ATTR_REGION_CODE, HOST, REGION_CODE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,30 +60,35 @@ class AsyncConfigEntryAuth:
 
 
 class HinenImplementation(AuthImplementation):
-    """Hinen implementation of LocalOAuth2Implementation."""
+    """Hinen implementation of Home Assistant OAuth2."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        domain: str,
+        client_credential: ClientCredential,
+        authorization_server: AuthorizationServer,
+        language: str | None = None,
+        region_code: str | None = None,
+    ) -> None:
+        """Set up Hinen OAuth2 implementation."""
+        super().__init__(
+            hass=hass,
+            auth_domain=domain,
+            credential=client_credential,
+            authorization_server=authorization_server,
+        )
+        self.language = language
+        self.region_code = region_code
 
     async def async_generate_authorize_url(self, flow_id: str) -> str:
-        """Generate a url for the user to authorize."""
-        redirect_uri = self.redirect_uri
-        url = self.authorize_url
-        language = self.hass.data[ATTR_AUTH_LANGUAGE]
-        key = self.client_id
-        # custom redirect url
-        redirect_url = f"{self.hass.data[ATTR_REDIRECTION_URL]}/auth/hinen/callback"
-        if (
-            secret := self.hass.data.get(config_entry_oauth2_flow.DATA_JWT_SECRET)
-        ) is None:
-            secret = self.hass.data[config_entry_oauth2_flow.DATA_JWT_SECRET] = (
-                secrets.token_hex()
-            )
-
-        state = jwt.encode(
-            {"flow_id": flow_id, "redirect_uri": redirect_uri},
-            secret,
-            algorithm="HS256",
+        """Generate a URL for the user to authorize."""
+        standard_url = await super().async_generate_authorize_url(flow_id)
+        state = URL(standard_url).query.get("state")
+        return (
+            f"{self.authorize_url}?state={state}&language={self.language}"
+            f"&clientId={self.client_id}&redirectUrl={self.redirect_uri}"
         )
-
-        return f"{url}?&state={state}&language={language}&key={key}&redirectUrl={redirect_url}"
 
     async def async_resolve_external_data(self, external_data: Any) -> dict:
         """Resolve the authorization code to tokens."""
@@ -95,7 +96,7 @@ class HinenImplementation(AuthImplementation):
             "clientSecret": self.client_secret,
             "grantType": "1",
             "authorizationCode": external_data["code"],
-            "regionCode": external_data[ATTR_REGION_CODE],
+            "regionCode": self.region_code,
         }
         request_data.update(self.extra_token_resolve_data)
         return await self._token_request(request_data)
@@ -106,7 +107,7 @@ class HinenImplementation(AuthImplementation):
             {
                 "grantType": "2",
                 "clientSecret": self.client_secret,
-                "regionCode": token.get(ATTR_REGION_CODE),
+                "regionCode": token.get(ATTR_REGION_CODE) or self.region_code,
                 "refreshToken": token["refresh_token"],
             }
         )
@@ -128,7 +129,7 @@ class HinenImplementation(AuthImplementation):
                 error_description = error_response.get("msg", "unknown error")
                 error_trace_id = error_response.get("traceId", "unknown error")
                 _LOGGER.error(
-                    "Token request for %s failed (%s): %s tranceId:%s",
+                    "Token request for %s failed (%s): %s traceId:%s",
                     self.domain,
                     error_code,
                     error_description,
@@ -136,70 +137,5 @@ class HinenImplementation(AuthImplementation):
                 )
             resp.raise_for_status()
             custom_token = cast(dict[str, Any], await resp.json()).get("data", {})
-            custom_token.update(
-                {
-                    "clientId": self.client_id,
-                    "clientSecret": self.client_secret,
-                    REGION_CODE: data.get(REGION_CODE),
-                }
-            )
+            custom_token.update({REGION_CODE: data.get(REGION_CODE)})
         return RespUtil.convert_to_snake_case(custom_token)
-
-
-class HinenOAuth2AuthorizeCallbackView(http.HomeAssistantView):
-    """OAuth2 Authorization Callback View."""
-
-    url = "/auth/hinen/callback"
-    name = "auth:hinen:callback"
-    requires_auth = False
-
-    async def get(self, request: web.Request) -> web.Response:
-        """Receive authorization code."""
-        if "state" not in request.query:
-            return web.Response(text="Missing state parameter")
-
-        hass = request.app[http.KEY_HASS]
-
-        state = _decode_jwt(hass, request.query["state"])
-
-        if state is None:
-            return web.Response(
-                text=(
-                    "Invalid state. Is My Home Assistant configured "
-                    "to go to the right instance?"
-                ),
-                status=400,
-            )
-
-        user_input: dict[str, Any] = {
-            "state": state,
-            ATTR_REGION_CODE: request.query[REGION_CODE],
-        }
-        if "code" in request.query:
-            user_input["code"] = request.query["code"]
-        elif "error" in request.query:
-            user_input["error"] = request.query["error"]
-        else:
-            return web.Response(text="Missing code or error parameter")
-
-        await hass.config_entries.flow.async_configure(
-            flow_id=state["flow_id"], user_input=user_input
-        )
-        _LOGGER.debug("Resumed OAuth configuration flow")
-        return web.Response(
-            headers={"content-type": "text/html"},
-            text="<script>window.close()</script>",
-        )
-
-
-def _decode_jwt(hass: HomeAssistant, encoded: str) -> dict[str, Any] | None:
-    """JWT encode data."""
-    secret: str | None = hass.data.get(config_entry_oauth2_flow.DATA_JWT_SECRET)
-
-    if secret is None:
-        return None
-
-    try:
-        return jwt.decode(encoded, secret, algorithms=["HS256"])
-    except jwt.InvalidTokenError:
-        return None

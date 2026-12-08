@@ -18,7 +18,6 @@ from .const import (
     ATTR_ALERT_STATUS,
     ATTR_DEVICE_NAME,
     ATTR_STATUS,
-    CONF_DEVICES,
     DOMAIN,
     LOGGER,
     PROPERTIES,
@@ -48,8 +47,23 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hinen_open = await self._auth.get_resource()
         res = {}
         failed_devices = {}
-        device_ids = self.config_entry.options[CONF_DEVICES]
-        for device_id in device_ids:
+        try:
+            device_infos = [
+                device_info async for device_info in hinen_open.get_device_infos()
+            ]
+        except UnauthorizedError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="auth_failed",
+            ) from err
+        except HinenBackendError as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+            ) from err
+
+        for device_info in device_infos:
+            device_id = device_info.id
             try:
                 async for device_detail in hinen_open.get_device_detail(device_id):
                     res[device_detail.id] = {
@@ -90,7 +104,7 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         if failed_devices:
             LOGGER.warning("Failed to update devices: %s", failed_devices)
-        if device_ids and not res:
+        if device_infos and not res:
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="update_failed",

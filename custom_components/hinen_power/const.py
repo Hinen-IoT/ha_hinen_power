@@ -5,7 +5,6 @@ import logging
 DOMAIN = "hinen_power"
 MANUFACTURER = "Hinen"
 
-CONF_DEVICES = "devices"
 HOST = "host"
 
 LOGGER = logging.getLogger(__package__)
@@ -147,7 +146,6 @@ PROPERTIES = {
 }
 
 ATTR_AUTH_LANGUAGE = "page_language"
-ATTR_REDIRECTION_URL = "redirection_url"
 SUPPORTED_LANGUAGES = [("en_US", "English"), ("zh_CN", "简体中文")]
 
 
