@@ -111,13 +111,6 @@ class HinenNumber(HinenDeviceEntity, NumberEntity):
 
     entity_description: HinenNumberEntityDescription
 
-    def _verify_value_in_range(self, value: float) -> None:
-        """Skip framework range check for SOC entities."""
-        key = self.entity_description.key
-        if key in (LOAD_FIRST_STOP_SOC, BAT_CHG_MAX_SOC):
-            return
-        super()._verify_value_in_range(value)
-
     @property
     def native_min_value(self) -> float:
         """Return the minimum value.
@@ -176,8 +169,7 @@ class HinenNumber(HinenDeviceEntity, NumberEntity):
         entity_key = self.entity_description.key
         device_data = self.coordinator.data.get(self._device_id, {})
 
-        # For SOC cross-entity entities, validate device-specs range
-        # (bypassed in _verify_value_in_range so our custom error fires first).
+        # For SOC cross-entity entities, validate device-specs range.
         if entity_key in (LOAD_FIRST_STOP_SOC, BAT_CHG_MAX_SOC):
             property_data = device_data.get(entity_key, {})
             specs = _extract_specs(property_data)

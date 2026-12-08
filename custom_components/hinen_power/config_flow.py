@@ -144,12 +144,9 @@ class OAuth2FlowHandler(
         self,
     ) -> dict[str, config_entry_oauth2_flow.AbstractOAuth2Implementation]:
         """Return configured OAuth implementations."""
-        try:
-            return await config_entry_oauth2_flow.async_get_implementations(
-                self.hass, DOMAIN
-            )
-        except config_entry_oauth2_flow.ImplementationUnavailableError:
-            return {}
+        return await config_entry_oauth2_flow.async_get_implementations(
+            self.hass, DOMAIN
+        )
 
     async def _async_create_credential(self, user_input: dict[str, Any]) -> None:
         """Import a new credential and create its OAuth implementation."""
