@@ -54,22 +54,10 @@ from .utils import (
 )
 
 
-def _is_property_available(device_detail: dict, key: str) -> bool:
-    """Check if property is available."""
-    if key not in device_detail:
-        return False
-
-    property_data = device_detail[key]
-    if isinstance(property_data, dict):
-        return property_data.get("value") is not None
-    return property_data is not None
-
-
 @dataclass(frozen=True, kw_only=True)
 class HinenSensorEntityDescription(SensorEntityDescription):
     """Describes Hinen sensor entity."""
 
-    available_fn: Callable[[Any], bool]
     value_fn: Callable[[Any], StateType]
 
 
@@ -104,7 +92,6 @@ SENSOR_TYPES = [
         translation_key=ATTR_STATUS,
         device_class=SensorDeviceClass.ENUM,
         options=REPORTED_OPTIONS[DeviceStatus],
-        available_fn=lambda d: _is_property_available(d, ATTR_STATUS),
         value_fn=lambda device_detail: _enum_value(
             DeviceStatus, device_detail.get(ATTR_STATUS)
         ),
@@ -114,7 +101,6 @@ SENSOR_TYPES = [
         translation_key=ATTR_ALERT_STATUS,
         device_class=SensorDeviceClass.ENUM,
         options=REPORTED_OPTIONS[DeviceAlertStatus],
-        available_fn=lambda d: _is_property_available(d, ATTR_ALERT_STATUS),
         value_fn=lambda device_detail: _enum_value(
             DeviceAlertStatus, device_detail.get(ATTR_ALERT_STATUS)
         ),
@@ -123,7 +109,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=GENERATION_POWER,
         translation_key=GENERATION_POWER,
-        available_fn=lambda d: _is_property_available(d, GENERATION_POWER),
         value_fn=lambda d: extract_property_value(d.get(GENERATION_POWER)),
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -132,7 +117,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=TOTAL_LOAD_POWER,
         translation_key=TOTAL_LOAD_POWER,
-        available_fn=lambda d: _is_property_available(d, TOTAL_LOAD_POWER),
         value_fn=lambda d: extract_property_value(d.get(TOTAL_LOAD_POWER)),
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -141,7 +125,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=BATTERY_POWER,
         translation_key=BATTERY_POWER,
-        available_fn=lambda d: _is_property_available(d, BATTERY_POWER),
         value_fn=lambda d: extract_property_value(d.get(BATTERY_POWER)),
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -150,7 +133,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=GRID_TOTAL_POWER,
         translation_key=GRID_TOTAL_POWER,
-        available_fn=lambda d: _is_property_available(d, GRID_TOTAL_POWER),
         value_fn=lambda d: extract_property_value(d.get(GRID_TOTAL_POWER)),
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -160,7 +142,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=SOC,
         translation_key=SOC,
-        available_fn=lambda d: _is_property_available(d, SOC),
         value_fn=lambda d: extract_property_value(d.get(SOC)),
         native_unit_of_measurement=PERCENTAGE,
         device_class=SensorDeviceClass.BATTERY,
@@ -169,8 +150,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=CUMULATIVE_CONSUMPTION,
         translation_key=CUMULATIVE_CONSUMPTION,
-        available_fn=lambda device_detail: device_detail[CUMULATIVE_CONSUMPTION]
-        is not None,
         value_fn=lambda d: extract_property_value(d.get(CUMULATIVE_CONSUMPTION)),
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
@@ -179,8 +158,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=CUMULATIVE_PRODUCTION_ACTIVE,
         translation_key=CUMULATIVE_PRODUCTION_ACTIVE,
-        available_fn=lambda device_detail: device_detail[CUMULATIVE_PRODUCTION_ACTIVE]
-        is not None,
         value_fn=lambda d: extract_property_value(d.get(CUMULATIVE_PRODUCTION_ACTIVE)),
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
@@ -189,8 +166,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=CUMULATIVE_GRID_FEED_IN,
         translation_key=CUMULATIVE_GRID_FEED_IN,
-        available_fn=lambda device_detail: device_detail[CUMULATIVE_GRID_FEED_IN]
-        is not None,
         value_fn=lambda d: extract_property_value(d.get(CUMULATIVE_GRID_FEED_IN)),
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
@@ -199,8 +174,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=TOTAL_CHARGING_ENERGY,
         translation_key=TOTAL_CHARGING_ENERGY,
-        available_fn=lambda device_detail: device_detail[TOTAL_CHARGING_ENERGY]
-        is not None,
         value_fn=lambda d: extract_property_value(d.get(TOTAL_CHARGING_ENERGY)),
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
@@ -209,8 +182,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=TOTAL_DISCHARGING_ENERGY,
         translation_key=TOTAL_DISCHARGING_ENERGY,
-        available_fn=lambda device_detail: device_detail[TOTAL_DISCHARGING_ENERGY]
-        is not None,
         value_fn=lambda d: extract_property_value(d.get(TOTAL_DISCHARGING_ENERGY)),
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
@@ -219,8 +190,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=CUMULATIVE_ENERGY_PURCHASED,
         translation_key=CUMULATIVE_ENERGY_PURCHASED,
-        available_fn=lambda device_detail: device_detail[CUMULATIVE_ENERGY_PURCHASED]
-        is not None,
         value_fn=lambda d: extract_property_value(d.get(CUMULATIVE_ENERGY_PURCHASED)),
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
@@ -229,7 +198,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=VPP_TYPE,
         translation_key=VPP_TYPE,
-        available_fn=lambda d: _is_property_available(d, VPP_TYPE),
         value_fn=lambda device_detail: resolve_enum_value(
             device_detail.get(VPP_TYPE),
             VPP_TYPE_OPTIONS,
@@ -240,7 +208,6 @@ SENSOR_TYPES = [
     HinenSensorEntityDescription(
         key=BAT_SETTABLE_MIN_SOC_LEVEL,
         translation_key=BAT_SETTABLE_MIN_SOC_LEVEL,
-        available_fn=lambda d: _is_property_available(d, BAT_SETTABLE_MIN_SOC_LEVEL),
         value_fn=lambda d: resolve_enum_percentage_value(d, BAT_SETTABLE_MIN_SOC_LEVEL),
         native_unit_of_measurement=PERCENTAGE,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -350,9 +317,7 @@ class HinenPeriodHelperSensor(HinenDeviceEntity, SensorEntity):
                     1
                     if week_support_val is True
                     else (
-                        int(week_support_val)
-                        if str(week_support_val).isdigit()
-                        else 0
+                        int(week_support_val) if str(week_support_val).isdigit() else 0
                     )
                 )
 

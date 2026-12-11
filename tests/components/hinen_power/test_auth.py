@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from aiohttp import ClientResponseError
-
 from homeassistant.components.application_credentials import (
     AuthorizationServer,
     ClientCredential,

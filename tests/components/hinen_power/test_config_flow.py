@@ -5,30 +5,27 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from hinen_open_api.exceptions import ForbiddenError, HinenAPIError
-
 from homeassistant import config_entries
 from homeassistant.components.application_credentials import (
     ClientCredential,
     async_import_client_credential,
 )
+from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, CONF_TOKEN
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
-
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hinen_power.auth_config import HinenImplementation
-from custom_components.hinen_power.const import (
-    ATTR_AUTH_LANGUAGE,
-    ATTR_REGION_CODE,
-    DOMAIN,
-)
 from custom_components.hinen_power.config_flow import (
     CONF_USE_EXISTING_CREDENTIAL,
     OAUTH_CREDENTIAL_NAME,
     OAuth2FlowHandler,
 )
-
-from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, CONF_TOKEN
+from custom_components.hinen_power.const import (
+    ATTR_AUTH_LANGUAGE,
+    ATTR_REGION_CODE,
+    DOMAIN,
+)
 
 HOST = "https://example.test"
 CLIENT_ID = "client-id"
@@ -113,9 +110,7 @@ async def test_new_install_flow(hass) -> None:
     assert "language=en_US" in result["url"]
 
     with (
-        patch(
-            "custom_components.hinen_power.async_setup_entry", return_value=True
-        ),
+        patch("custom_components.hinen_power.async_setup_entry", return_value=True),
         patch(
             "custom_components.hinen_power.config_flow.HinenOpen",
             return_value=MockHinen(),
@@ -250,9 +245,7 @@ async def test_reauth_steps(hass) -> None:
         (None, Exception("unexpected"), "unknown"),
     ],
 )
-async def test_oauth_create_entry_aborts(
-    hass, device_infos, error, reason
-) -> None:
+async def test_oauth_create_entry_aborts(hass, device_infos, error, reason) -> None:
     """Device list problems abort entry creation."""
     flow = OAuth2FlowHandler()
     flow.hass = hass

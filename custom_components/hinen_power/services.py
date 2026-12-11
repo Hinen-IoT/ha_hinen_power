@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 
 import voluptuous as vol
-
 from hinen_open_api.exceptions import HinenBackendError, UnauthorizedError
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -39,45 +38,54 @@ _WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 # --- Schemas ---
 
-_PERIOD_SCHEMA = vol.Schema({
-    vol.Required(PERIOD_ENABLE): vol.In([0, 1]),
-    vol.Required(PERIOD_WEEK_ENABLE): cv.string,
-    vol.Required(PERIOD_TIME_START): int,
-    vol.Required(PERIOD_TIME_END): int,
-    vol.Required(PERIOD_TIME_RATE): int,
-    vol.Required(PERIOD_TIME_STOP_SOC): int,
-})
+_PERIOD_SCHEMA = vol.Schema(
+    {
+        vol.Required(PERIOD_ENABLE): vol.In([0, 1]),
+        vol.Required(PERIOD_WEEK_ENABLE): cv.string,
+        vol.Required(PERIOD_TIME_START): int,
+        vol.Required(PERIOD_TIME_END): int,
+        vol.Required(PERIOD_TIME_RATE): int,
+        vol.Required(PERIOD_TIME_STOP_SOC): int,
+    }
+)
 
-SERVICE_SET_PERIOD_TIMES2_SCHEMA = vol.Schema({
-    vol.Required("device_id"): cv.string,
-    vol.Required("periods"): vol.All(
-        list,
-        vol.Length(max=20),
-        [_PERIOD_SCHEMA],
-    ),
-})
+SERVICE_SET_PERIOD_TIMES2_SCHEMA = vol.Schema(
+    {
+        vol.Required("device_id"): cv.string,
+        vol.Required("periods"): vol.All(
+            list,
+            vol.Length(max=20),
+            [_PERIOD_SCHEMA],
+        ),
+    }
+)
 
 # Power Protection periods: range validation is handled by
 # _validate_power_protection_periods using device specs (no hardcoded fallbacks).
 # PERIOD_AC_ENABLE: enum 0/1; PERIOD_START_TIME: minutes in 24h (intrinsic time semantics).
-_POWER_PROTECTION_PERIOD_SCHEMA = vol.Schema({
-    vol.Required(PERIOD_SOC): int,
-    vol.Required(PERIOD_AC_ENABLE): int,
-    vol.Required(PERIOD_START_TIME): int,
-    vol.Required(PERIOD_POWER): int,
-})
+_POWER_PROTECTION_PERIOD_SCHEMA = vol.Schema(
+    {
+        vol.Required(PERIOD_SOC): int,
+        vol.Required(PERIOD_AC_ENABLE): int,
+        vol.Required(PERIOD_START_TIME): int,
+        vol.Required(PERIOD_POWER): int,
+    }
+)
 
-SERVICE_SET_POWER_PROTECTION_MODE_TIME_PERIOD_SCHEMA = vol.Schema({
-    vol.Required("device_id"): cv.string,
-    vol.Required("periods"): vol.All(
-        list,
-        vol.Length(max=20),
-        [_POWER_PROTECTION_PERIOD_SCHEMA],
-    ),
-})
+SERVICE_SET_POWER_PROTECTION_MODE_TIME_PERIOD_SCHEMA = vol.Schema(
+    {
+        vol.Required("device_id"): cv.string,
+        vol.Required("periods"): vol.All(
+            list,
+            vol.Length(max=20),
+            [_POWER_PROTECTION_PERIOD_SCHEMA],
+        ),
+    }
+)
 
 
 # --- Validation helpers ---
+
 
 def _parse_week_enable(week_str: str) -> list[int]:
     """Parse PeriodWeekEnable string to list of ints.
@@ -156,7 +164,9 @@ def _validate_periods(
         # Validate periodTimeRate range
         rate_spec = specs[PERIOD_TIME_RATE]
         rate_val = period.get(PERIOD_TIME_RATE)
-        if rate_val is not None and (rate_val < rate_spec["min"] or rate_val > rate_spec["max"]):
+        if rate_val is not None and (
+            rate_val < rate_spec["min"] or rate_val > rate_spec["max"]
+        ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="period_rate_out_of_range",
@@ -171,7 +181,9 @@ def _validate_periods(
         # Validate periodTimeStopSoc range
         soc_spec = specs[PERIOD_TIME_STOP_SOC]
         soc_val = period.get(PERIOD_TIME_STOP_SOC)
-        if soc_val is not None and (soc_val < soc_spec["min"] or soc_val > soc_spec["max"]):
+        if soc_val is not None and (
+            soc_val < soc_spec["min"] or soc_val > soc_spec["max"]
+        ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="period_soc_out_of_range",
@@ -213,8 +225,10 @@ def _validate_periods(
             if week_support:
                 week2 = _parse_week_enable(other.get(PERIOD_WEEK_ENABLE, ""))
                 overlap_days = [
-                    _WEEKDAY_NAMES[day_idx] if day_idx < len(_WEEKDAY_NAMES) else str(day_idx)
-                    for day_idx, (w1, w2) in enumerate(zip(week1, week2))
+                    _WEEKDAY_NAMES[day_idx]
+                    if day_idx < len(_WEEKDAY_NAMES)
+                    else str(day_idx)
+                    for day_idx, (w1, w2) in enumerate(zip(week1, week2, strict=True))
                     if w1 == 1 and w2 == 1
                 ]
                 if not overlap_days:
@@ -296,6 +310,7 @@ def _validate_power_protection_periods(
 
 # --- Common handlers ---
 
+
 def _find_runtime_data_for_device(
     hass: HomeAssistant, device_id: str
 ) -> HinenPowerRuntimeData:
@@ -347,7 +362,9 @@ async def _write_periods_and_broadcast(
     try:
         await hinen_open.set_property(periods, device_id, PROPERTIES[property_key])
     except UnauthorizedError as err:
-        _LOGGER.error("Auth expired for device %s during %s: %s", device_id, log_context, err)
+        _LOGGER.error(
+            "Auth expired for device %s during %s: %s", device_id, log_context, err
+        )
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key=translation_key_failure,
@@ -361,7 +378,9 @@ async def _write_periods_and_broadcast(
             translation_placeholders={"error": str(err)},
         ) from err
     except Exception as err:
-        _LOGGER.exception("Unexpected error setting %s for device %s", log_context, device_id)
+        _LOGGER.exception(
+            "Unexpected error setting %s for device %s", log_context, device_id
+        )
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key=translation_key_failure,
@@ -370,20 +389,25 @@ async def _write_periods_and_broadcast(
 
     # Preserve specs from existing data
     existing_data = coordinator.data.get(device_id, {}).get(property_key, {})
-    existing_specs = existing_data.get("specs") if isinstance(existing_data, dict) else None
+    existing_specs = (
+        existing_data.get("specs") if isinstance(existing_data, dict) else None
+    )
 
-    coordinator.async_set_updated_data({
-        **coordinator.data,
-        device_id: {
-            **coordinator.data.get(device_id, {}),
-            property_key: {"value": periods, "specs": existing_specs},
-        },
-    })
+    coordinator.async_set_updated_data(
+        {
+            **coordinator.data,
+            device_id: {
+                **coordinator.data.get(device_id, {}),
+                property_key: {"value": periods, "specs": existing_specs},
+            },
+        }
+    )
 
     _LOGGER.info("Updated %d %s for device %s", len(periods), log_context, device_id)
 
 
 # --- Service handlers ---
+
 
 async def _handle_set_period_times2(call: ServiceCall) -> None:
     """Handle set_period_times2 service call."""
@@ -398,7 +422,9 @@ async def _handle_set_period_times2(call: ServiceCall) -> None:
     # Check if device supports week configuration (CDPeriodWeekSupport: 0 or 1)
     device_data = target_runtime_data.coordinator.data.get(device_id, {})
     week_support_prop = device_data.get(CD_PERIOD_WEEK_SUPPORT)
-    week_support = bool(extract_property_value(week_support_prop)) if week_support_prop else False
+    week_support = (
+        bool(extract_property_value(week_support_prop)) if week_support_prop else False
+    )
 
     # If device doesn't support week configuration, force all days enabled
     if not week_support:
@@ -438,10 +464,8 @@ async def _handle_set_power_protection_mode_time_period(call: ServiceCall) -> No
     periods = [dict(p) for p in periods_data]
 
     # Extract device-specific specs for precise validation
-    pp_data = (
-        target_runtime_data.coordinator.data.get(device_id, {}).get(
-            POWER_PROTECTION_MODE_TIME_PERIOD
-        )
+    pp_data = target_runtime_data.coordinator.data.get(device_id, {}).get(
+        POWER_PROTECTION_MODE_TIME_PERIOD
     )
     device_specs = extract_property_specs(pp_data)
 
@@ -461,6 +485,7 @@ async def _handle_set_power_protection_mode_time_period(call: ServiceCall) -> No
 
 # --- Registration ---
 
+
 async def async_register_services(hass: HomeAssistant) -> None:
     """Register all Hinen Power services.
 
@@ -475,7 +500,9 @@ async def async_register_services(hass: HomeAssistant) -> None:
             schema=SERVICE_SET_PERIOD_TIMES2_SCHEMA,
         )
 
-    if not hass.services.has_service(DOMAIN, SERVICE_SET_POWER_PROTECTION_MODE_TIME_PERIOD):
+    if not hass.services.has_service(
+        DOMAIN, SERVICE_SET_POWER_PROTECTION_MODE_TIME_PERIOD
+    ):
         hass.services.async_register(
             DOMAIN,
             SERVICE_SET_POWER_PROTECTION_MODE_TIME_PERIOD,

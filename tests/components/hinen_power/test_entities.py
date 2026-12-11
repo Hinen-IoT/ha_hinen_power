@@ -5,13 +5,11 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from hinen_open_api.models import SpecsDefinition
-
 from homeassistant.exceptions import ServiceValidationError
 
 import custom_components.hinen_power.number as number_module
 import custom_components.hinen_power.select as select_module
 import custom_components.hinen_power.sensor as sensor_module
-
 from custom_components.hinen_power.const import (
     BAT_CHG_MAX_SOC,
     BAT_SETTABLE_MIN_SOC_LEVEL,
@@ -26,15 +24,15 @@ from custom_components.hinen_power.const import (
     WORK_MODE_CUSTOM,
     WORK_MODE_SETTING,
 )
-from custom_components.hinen_power.number import HinenNumber, NUMBER_TYPES
-from custom_components.hinen_power.select import HinenWorkModeSelect, SELECT_TYPES
+from custom_components.hinen_power.number import NUMBER_TYPES, HinenNumber
+from custom_components.hinen_power.select import SELECT_TYPES, HinenWorkModeSelect
 from custom_components.hinen_power.sensor import (
-    HinenPeriodHelperSensor,
-    HinenPowerProtectionHelperSensor,
-    HinenSensor,
     PERIOD_HELPER_TYPE,
     POWER_PROTECTION_HELPER_TYPE,
     SENSOR_TYPES,
+    HinenPeriodHelperSensor,
+    HinenPowerProtectionHelperSensor,
+    HinenSensor,
 )
 
 DEVICE_ID = "device_1"
@@ -51,9 +49,7 @@ def _coordinator(data: dict) -> Mock:
 
 def _description(key: str):
     """Return a sensor description by key."""
-    return next(
-        description for description in SENSOR_TYPES if description.key == key
-    )
+    return next(description for description in SENSOR_TYPES if description.key == key)
 
 
 def test_device_entity_availability() -> None:
@@ -153,9 +149,7 @@ def test_power_protection_helper_sensor_attributes() -> None:
 
 async def test_number_properties_and_set_value() -> None:
     """Numbers expose values, specs and write updates through the API."""
-    description = next(
-        item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC
-    )
+    description = next(item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC)
     data = {
         DEVICE_ID: {
             LOAD_FIRST_STOP_SOC: {
@@ -182,9 +176,7 @@ async def test_number_properties_and_set_value() -> None:
 
 async def test_number_cross_entity_validation() -> None:
     """Discharge minimum cannot exceed charge maximum."""
-    description = next(
-        item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC
-    )
+    description = next(item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC)
     data = {
         DEVICE_ID: {
             LOAD_FIRST_STOP_SOC: {"value": 20, "specs": None},
@@ -218,9 +210,7 @@ async def test_select_options_and_selection() -> None:
     }
     coordinator = _coordinator(data)
     hinen_open = AsyncMock()
-    entity = HinenWorkModeSelect(
-        coordinator, hinen_open, SELECT_TYPES[0], DEVICE_ID
-    )
+    entity = HinenWorkModeSelect(coordinator, hinen_open, SELECT_TYPES[0], DEVICE_ID)
     entity.async_write_ha_state = Mock()
 
     assert entity.current_option == "custom_mode"
@@ -238,9 +228,7 @@ async def test_select_options_and_selection() -> None:
 def test_select_without_data() -> None:
     """Select returns no option when coordinator data is empty."""
     coordinator = _coordinator({})
-    entity = HinenWorkModeSelect(
-        coordinator, AsyncMock(), SELECT_TYPES[0], DEVICE_ID
-    )
+    entity = HinenWorkModeSelect(coordinator, AsyncMock(), SELECT_TYPES[0], DEVICE_ID)
     assert entity.current_option is None
 
 
@@ -253,17 +241,6 @@ class DummyEnum(Enum):
 def test_enum_value_handles_invalid_enum_lookup() -> None:
     """Invalid enum lookups are converted to None."""
     assert sensor_module._enum_value(DummyEnum, 2) is None
-
-
-def test_is_property_available() -> None:
-    """Property availability handles missing, dict and scalar values."""
-    assert sensor_module._is_property_available({}, "missing") is False
-    assert (
-        sensor_module._is_property_available({"key": {"value": None}}, "key")
-        is False
-    )
-    assert sensor_module._is_property_available({"key": {"value": 0}}, "key") is True
-    assert sensor_module._is_property_available({"key": 0}, "key") is True
 
 
 async def test_platform_setup_entries(hass) -> None:
@@ -296,9 +273,7 @@ async def test_platform_setup_entries(hass) -> None:
 
 async def test_number_dynamic_limit_and_step() -> None:
     """Number uses dynamic SOC limit and injected specs step."""
-    description = next(
-        item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC
-    )
+    description = next(item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC)
     data = {
         DEVICE_ID: {
             LOAD_FIRST_STOP_SOC: {"value": 20, "specs": None},
@@ -321,9 +296,7 @@ async def test_number_validation_and_raw_value_update() -> None:
     load_description = next(
         item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC
     )
-    max_description = next(
-        item for item in NUMBER_TYPES if item.key == BAT_CHG_MAX_SOC
-    )
+    max_description = next(item for item in NUMBER_TYPES if item.key == BAT_CHG_MAX_SOC)
     charge_description = next(
         item for item in NUMBER_TYPES if item.key == CHARGE_STOP_SOC
     )
@@ -350,9 +323,7 @@ async def test_number_validation_and_raw_value_update() -> None:
         await max_entity.async_set_native_value(10)
     assert exc.value.translation_key == "discharge_min_exceeds_charge_max"
 
-    charge_entity = HinenNumber(
-        coordinator, hinen_open, charge_description, DEVICE_ID
-    )
+    charge_entity = HinenNumber(coordinator, hinen_open, charge_description, DEVICE_ID)
     charge_entity.async_write_ha_state = Mock()
     await charge_entity.async_set_native_value(20)
     assert data[DEVICE_ID][CHARGE_STOP_SOC] == 20
@@ -360,9 +331,7 @@ async def test_number_validation_and_raw_value_update() -> None:
 
 async def test_number_empty_data() -> None:
     """Number returns none without coordinator data."""
-    description = next(
-        item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC
-    )
+    description = next(item for item in NUMBER_TYPES if item.key == LOAD_FIRST_STOP_SOC)
     entity = HinenNumber(_coordinator({}), AsyncMock(), description, DEVICE_ID)
     assert entity.native_value is None
 
@@ -371,9 +340,7 @@ async def test_select_zero_mode_and_raw_data() -> None:
     """Select maps zero mode and writes raw property data."""
     data = {DEVICE_ID: {WORK_MODE_SETTING: {"value": 0, "specs": None}}}
     coordinator = _coordinator(data)
-    entity = HinenWorkModeSelect(
-        coordinator, AsyncMock(), SELECT_TYPES[0], DEVICE_ID
-    )
+    entity = HinenWorkModeSelect(coordinator, AsyncMock(), SELECT_TYPES[0], DEVICE_ID)
     assert entity.current_option == "self_consumption"
 
     data[DEVICE_ID][WORK_MODE_SETTING] = WORK_MODE_BATTERY_PRIORITY

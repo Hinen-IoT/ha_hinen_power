@@ -2,7 +2,6 @@
 
 import pytest
 from hinen_open_api.enum import DeviceAlertStatus, DeviceStatus
-
 from homeassistant.components.sensor import SensorDeviceClass
 
 from custom_components.hinen_power.const import ATTR_ALERT_STATUS, ATTR_STATUS
@@ -41,6 +40,5 @@ def test_status_sensors_are_enum_sensors() -> None:
 
     assert descriptions[ATTR_ALERT_STATUS].device_class is SensorDeviceClass.ENUM
     assert (
-        descriptions[ATTR_ALERT_STATUS].options
-        == REPORTED_OPTIONS[DeviceAlertStatus]
+        descriptions[ATTR_ALERT_STATUS].options == REPORTED_OPTIONS[DeviceAlertStatus]
     )

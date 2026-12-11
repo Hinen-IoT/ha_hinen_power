@@ -17,7 +17,12 @@ from homeassistant.config_entries import (
     SOURCE_REAUTH,
     ConfigFlowResult,
 )
-from homeassistant.const import CONF_ACCESS_TOKEN, CONF_CLIENT_ID, CONF_CLIENT_SECRET, CONF_TOKEN
+from homeassistant.const import (
+    CONF_ACCESS_TOKEN,
+    CONF_CLIENT_ID,
+    CONF_CLIENT_SECRET,
+    CONF_TOKEN,
+)
 from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -32,9 +37,9 @@ from .const import (
     ATTR_AUTH_LANGUAGE,
     ATTR_REGION_CODE,
     DEFAULT_HINEN_LANGUAGE,
+    DOMAIN,
     FEEDBACK_URL_TEMPLATE,
     HA_LANGUAGE_TO_HINEN,
-    DOMAIN,
     HOST,
     LOGGER,
     SUPPORTED_LANGUAGES,
@@ -83,9 +88,7 @@ class OAuth2FlowHandler(
                 user_input.get(CONF_USE_EXISTING_CREDENTIAL, True)
                 and self._existing_implementations
             ):
-                self.flow_impl = next(
-                    iter(self._existing_implementations.values())
-                )
+                self.flow_impl = next(iter(self._existing_implementations.values()))
                 return await self.async_step_auth()
             return await self.async_step_credentials()
 
@@ -109,9 +112,9 @@ class OAuth2FlowHandler(
             ),
         }
         if self._existing_implementations:
-            fields[
-                vol.Required(CONF_USE_EXISTING_CREDENTIAL, default=True)
-            ] = BooleanSelector()
+            fields[vol.Required(CONF_USE_EXISTING_CREDENTIAL, default=True)] = (
+                BooleanSelector()
+            )
         else:
             fields[vol.Required(CONF_CLIENT_ID)] = str
             fields[vol.Required(CONF_CLIENT_SECRET)] = str
@@ -155,13 +158,9 @@ class OAuth2FlowHandler(
             user_input[CONF_CLIENT_SECRET],
             name=OAUTH_CREDENTIAL_NAME,
         )
-        await async_import_client_credential(
-            self.hass, DOMAIN, credential, DOMAIN
-        )
-        self.flow_impl = (
-            await application_credentials.async_get_auth_implementation(
-                self.hass, DOMAIN, credential
-            )
+        await async_import_client_credential(self.hass, DOMAIN, credential, DOMAIN)
+        self.flow_impl = await application_credentials.async_get_auth_implementation(
+            self.hass, DOMAIN, credential
         )
 
     async def async_step_auth(
@@ -180,7 +179,8 @@ class OAuth2FlowHandler(
         return [country["code"] for country in countries]
 
     async def async_step_reauth(
-        self, entry_data: Mapping[str, Any] # pylint: disable=unused-argument
+        self,
+        entry_data: Mapping[str, Any],  # pylint: disable=unused-argument
     ) -> ConfigFlowResult:
         """Perform reauth upon an API authentication error."""
         return await self.async_step_reauth_confirm()

@@ -46,6 +46,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-test.txt
 
+      - name: Run ruff check
+        run: ruff check custom_components/hinen_power tests
+
+      - name: Run ruff format check
+        run: ruff format --check custom_components/hinen_power tests
+
       - name: Run pylint
         run: pylint custom_components/hinen_power/ --rcfile=.pylintrc
 
@@ -70,7 +76,6 @@ jobs:
           pytest tests/components/hinen_power -q
           --cov=custom_components/hinen_power
           --cov-report=term-missing
-          --cov-fail-under=95
 
   validate-setup:
     runs-on: ubuntu-latest

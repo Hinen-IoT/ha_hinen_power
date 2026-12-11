@@ -54,9 +54,7 @@ def test_extract_property_specs_handles_models() -> None:
             ],
         },
     }
-    assert extract_property_specs(value) == {
-        "PeriodSOC": {"min": 10, "max": 100}
-    }
+    assert extract_property_specs(value) == {"PeriodSOC": {"min": 10, "max": 100}}
 
     assert extract_property_specs(
         {"specs": ModelWithDump({"specs": [{"identifier": "A", "specs": {}}]})}
@@ -140,9 +138,12 @@ def test_dynamic_lower_limit_and_percentage() -> None:
         "specs": {"enumList": [{"value": 1, "text": "invalid"}]},
     }
     assert get_dynamic_lower_limit(invalid) is None
-    assert resolve_enum_percentage_value(
-        {"BatSettableMinSocLevel": invalid}, "BatSettableMinSocLevel"
-    ) is None
+    assert (
+        resolve_enum_percentage_value(
+            {"BatSettableMinSocLevel": invalid}, "BatSettableMinSocLevel"
+        )
+        is None
+    )
 
 
 def test_enum_specs_from_models() -> None:
@@ -153,9 +154,7 @@ def test_enum_specs_from_models() -> None:
     }
     legacy = {
         "value": 1,
-        "specs": ModelWithDict(
-            {"enumList": [{"value": 1, "text": "Legacy"}]}
-        ),
+        "specs": ModelWithDict({"enumList": [{"value": 1, "text": "Legacy"}]}),
     }
     assert resolve_enum_options(dumped, {}) == {1: "Dump"}
     assert resolve_enum_options(legacy, {}) == {1: "Legacy"}

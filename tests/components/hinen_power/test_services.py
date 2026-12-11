@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from hinen_open_api.exceptions import HinenBackendError, UnauthorizedError
-
 from homeassistant.exceptions import (
     HomeAssistantError,
     ServiceValidationError,
@@ -174,9 +173,7 @@ def test_validate_power_protection_periods() -> None:
         PERIOD_SOC: {"min": 10, "max": 100},
         PERIOD_POWER: {"min": 0, "max": 5000},
     }
-    _validate_power_protection_periods(
-        [{PERIOD_SOC: 50, PERIOD_POWER: 1000}], specs
-    )
+    _validate_power_protection_periods([{PERIOD_SOC: 50, PERIOD_POWER: 1000}], specs)
 
     with pytest.raises(ServiceValidationError) as exc:
         _validate_power_protection_periods([], {})

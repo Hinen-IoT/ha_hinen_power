@@ -5,10 +5,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from hinen_open_api.exceptions import HinenBackendError, UnauthorizedError
-
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
-
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hinen_power.const import DOMAIN

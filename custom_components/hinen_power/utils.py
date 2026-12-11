@@ -152,7 +152,9 @@ def get_dynamic_lower_limit(bat_settable_data: Any) -> float | None:
         return None
 
 
-def resolve_enum_percentage_value(device_detail: dict[str, Any], key: str) -> int | None:
+def resolve_enum_percentage_value(
+    device_detail: dict[str, Any], key: str
+) -> int | None:
     """Resolve enum property to its text value as int."""
     text = _enum_text_value(device_detail.get(key))
     if text is None:

@@ -89,7 +89,7 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                         if prop.identifier == identifier
                                     ),
                                     None,
-                                )
+                                ),
                             }
                             for key, identifier in PROPERTIES.items()
                         },

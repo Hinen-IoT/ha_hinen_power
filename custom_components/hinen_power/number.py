@@ -185,7 +185,9 @@ class HinenNumber(HinenDeviceEntity, NumberEntity):
                             "entity": entity_key,
                             "value": str(int(value)),
                             "min": str(int(spec_min) if spec_min is not None else "0"),
-                            "max": str(int(spec_max) if spec_max is not None else "100"),
+                            "max": str(
+                                int(spec_max) if spec_max is not None else "100"
+                            ),
                         },
                     )
 

@@ -1,3 +1,4 @@
 pytest-homeassistant-custom-component==0.13.270
 hinen-open-api==1.0.3
 pylint==4.0.5
+ruff==0.17.7

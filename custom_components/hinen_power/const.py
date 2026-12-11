@@ -147,5 +147,3 @@ PROPERTIES = {
 
 ATTR_AUTH_LANGUAGE = "page_language"
 SUPPORTED_LANGUAGES = [("en_US", "English"), ("zh_CN", "简体中文")]
-
-

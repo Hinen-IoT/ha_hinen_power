@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 
 from aiohttp.client_exceptions import ClientError, ClientResponseError
-
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -27,9 +26,7 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.NUMBER, Platform.SELECT, Platform.SENSOR]
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry
-) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up the Hinen Auth component."""
     token = entry.data["token"]
     if "client_id" in token or "client_secret" in token:
@@ -70,13 +67,15 @@ async def async_setup_entry(
 
     # Register static path (for www/ custom cards)
     www_path = hass.config.path("custom_components", DOMAIN, "www")
-    await hass.http.async_register_static_paths([
-        StaticPathConfig(
-            url_path=f"/{DOMAIN}/static",
-            path=www_path,
-            cache_headers=False,
-        )
-    ])
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                url_path=f"/{DOMAIN}/static",
+                path=www_path,
+                cache_headers=False,
+            )
+        ]
+    )
 
     return True
 
