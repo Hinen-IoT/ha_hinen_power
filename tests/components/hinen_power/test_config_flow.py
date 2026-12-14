@@ -87,6 +87,7 @@ def mock_token():
                 "expires_in": 3600,
                 "host": HOST,
                 "region_code": "CN",
+                "account_id": "account_1",
             }
         ),
     ):
@@ -125,7 +126,7 @@ async def test_new_install_flow(hass) -> None:
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Test Device"
-    assert result["result"].unique_id == "device_1"
+    assert result["result"].unique_id == "account_1"
     assert CONF_CLIENT_ID not in result["result"].data[CONF_TOKEN]
     assert CONF_CLIENT_SECRET not in result["result"].data[CONF_TOKEN]
 
@@ -269,6 +270,25 @@ async def test_oauth_create_entry_aborts(hass, device_infos, error, reason) -> N
     assert result["reason"] == reason
 
 
+async def test_oauth_create_entry_requires_account_id(hass) -> None:
+    """A token without an account ID aborts entry creation."""
+    flow = OAuth2FlowHandler()
+    flow.hass = hass
+    flow._hinen_open = MockHinen()
+
+    result = await flow.async_oauth_create_entry(
+        {
+            CONF_TOKEN: {
+                "access_token": "access-token",
+                "host": HOST,
+            }
+        }
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "unknown"
+
+
 async def test_oauth_create_entry_reauth_updates_entry(hass) -> None:
     """Reauth updates the existing entry instead of creating a new one."""
     entry = MockConfigEntry(domain=DOMAIN, title="Test Device")
@@ -289,6 +309,7 @@ async def test_oauth_create_entry_reauth_updates_entry(hass) -> None:
             CONF_TOKEN: {
                 "access_token": "access-token",
                 "host": HOST,
+                "account_id": "account_1",
             }
         }
     )

@@ -30,6 +30,7 @@ HA_LANGUAGE_TO_HINEN = {
 FEEDBACK_URL_TEMPLATE = "https://developer.celinksmart.com/{}/feedback"
 
 ATTR_REGION_CODE = "region_code"
+ATTR_ACCOUNT_ID = "account_id"
 ATTR_CLIENT_SECRET = "client_secret"
 ATTR_STATUS = "status"
 ATTR_ALERT_STATUS = "alert_status"

@@ -34,6 +34,7 @@ from homeassistant.helpers.selector import (
 from . import application_credentials
 from .auth_config import HinenImplementation
 from .const import (
+    ATTR_ACCOUNT_ID,
     ATTR_AUTH_LANGUAGE,
     ATTR_REGION_CODE,
     DEFAULT_HINEN_LANGUAGE,
@@ -58,6 +59,7 @@ class OAuth2FlowHandler(
     _title: str = ""
 
     DOMAIN = DOMAIN
+    VERSION = 2
 
     _hinen_open: HinenOpen | None = None
     _language: str | None = None
@@ -223,10 +225,15 @@ class OAuth2FlowHandler(
         except Exception as ex:  # noqa: BLE001  pylint: disable=broad-exception-caught
             LOGGER.error("Unknown error occurred: %s", ex.args)
             return self.async_abort(reason="unknown")
+        account_id = data.get(CONF_TOKEN, {}).get(ATTR_ACCOUNT_ID)
+        if account_id is None:
+            LOGGER.error("Missing account_id in OAuth token")
+            return self.async_abort(reason="unknown")
+
         self._title = device_infos[0].device_name
         self._data = data
 
-        await self.async_set_unique_id(str(device_infos[0].id))
+        await self.async_set_unique_id(str(account_id))
         if self.source != SOURCE_REAUTH:
             self._abort_if_unique_id_configured()
 
