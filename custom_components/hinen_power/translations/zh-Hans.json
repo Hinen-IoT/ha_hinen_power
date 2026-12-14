@@ -29,7 +29,7 @@
                   "use_existing_credential": "使用已有凭据"
                 },
                 "data_description": {
-                  "region_code": "选择您的Hinen设备所在地区。",
+                  "region_code": "选择您的Hinen账号所在地区。",
                   "page_language": "",
                   "client_id": "",
                   "client_secret": "",

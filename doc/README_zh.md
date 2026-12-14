@@ -86,7 +86,7 @@ Hinen Power 集成允许您将海能设备接入到Home Assistant，对于你添
    - **认证页面语言**：Hinen 认证页面的显示语言。
    - **Client ID**：从开发者平台获取的 Client ID。
    - **Client Secret**：从开发者平台获取的 Client Secret。
-   - **地区**：您的 Hinen 设备所在地区。
+   - **地区**：您的 Hinen 账号所在地区。
    - 如果已有凭据，默认使用已有凭据；取消勾选“使用已有凭据”后可输入新的 Client ID 和 Client Secret。
 3. 页面将跳转到 Hinen OAuth2 认证页面，登录您的 Hinen Solar 账号。
 4. 如果一切正常，会跳转回您的 Home Assistant 实例进行授权，并自动添加账号下的所有设备。

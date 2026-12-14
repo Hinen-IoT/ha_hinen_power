@@ -87,7 +87,7 @@ To use this integration, you need to have a corresponding Hinen Solar account an
    - **Certification page language**: The language of the Hinen authentication page.
    - **Client ID**: The Client ID you obtained from the developer portal.
    - **Client Secret**: The Client Secret you obtained from the developer portal.
-   - **Region**: The region where your Hinen devices are located.
+   - **Region**: The region where your Hinen account is located.
    - If a credential already exists, it is used by default. Disable **Use existing credential** to enter a new client ID and secret.
 3. You will be redirected to the Hinen OAuth2 authentication page. Log in to your Hinen Solar account.
 4. If everything goes well, you will be redirected back to your Home Assistant instance and all devices under your account will be added automatically.

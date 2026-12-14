@@ -32,7 +32,7 @@
           "client_id": "Obtained from the Hinen developer portal.",
           "client_secret": "Obtained from the Hinen developer portal.",
           "page_language": "",
-          "region_code": "Select the region where your Hinen devices are located.",
+          "region_code": "Select the region where your Hinen account is located.",
           "use_existing_credential": "Disable to enter new client credentials."
         }
       },

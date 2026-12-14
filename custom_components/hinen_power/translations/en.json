@@ -32,7 +32,7 @@
                 },
                 "data_description": {
                     "page_language": "",
-                    "region_code": "Select the region where your Hinen devices are located.",
+                    "region_code": "Select the region where your Hinen account is located.",
                     "client_id": "",
                     "client_secret": "",
                     "use_existing_credential": "Disable to enter new client credentials."
