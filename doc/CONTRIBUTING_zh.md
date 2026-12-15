@@ -34,7 +34,7 @@ logger:
 3. 确保您的提交消息描述清晰。
 4. 提交请求应附有明确的问题描述和解决方案。
 5. 如果必要，请更新文档。
-6. 请运行测试并确保测试通过。
+6. 请运行测试并确保测试通过（见[测试](#测试)）。
 
 ## 拉取请求准则
 
@@ -42,13 +42,42 @@ logger:
 
 - 您的拉取请求解决了单个问题或功能。
 - 您已在本地测试过您的更改。
-- 您的代码遵循项目的[代码规范](#代码规范)，已运行 [`pylint`](https://github.com/google/pyink) 搭配本项目的 [pylintrc](../.pylintrc) 检查代码。
+- 您的代码遵循项目的[代码规范](#代码规范)，并通过其中列出的检查。
 - 所有现有测试都通过，并且如果适用，您已添加了新的测试。
 - 任何依赖更改都有文档说明。
+- CI 会运行 hassfest、HACS 校验、代码检查、测试和前端产物校验。
 
 ## 代码规范
 
-本项目的代码格式遵循 [Google Style](https://google.github.io/styleguide/pyguide.html) 。请确保您的贡献符合该指南。
+本项目遵循 [Google Style](https://google.github.io/styleguide/pyguide.html)。提交拉取请求前请运行以下与 CI 一致的检查：
+
+```bash
+pip install -r requirements-test.txt
+
+ruff check custom_components/hinen_power tests
+ruff format --check custom_components/hinen_power tests
+pylint custom_components/hinen_power/ --rcfile=.pylintrc
+```
+
+## 测试
+
+测试位于 `tests/components/hinen_power/`，使用 `pytest` 运行，覆盖率要求不低于 95%：
+
+```bash
+pytest tests/components/hinen_power -q --cov=custom_components/hinen_power
+```
+
+## 前端卡片
+
+Lovelace 卡片源码位于 `frontend/`，`custom_components/hinen_power/www/` 下为构建产物，请勿直接修改。修改源码后请重新构建并提交产物：
+
+```bash
+npm ci
+npm run build
+npm run check
+```
+
+CI 会拒绝 `frontend/` 中的远端 import，并校验已提交的产物是否最新。
 
 ## Commit Message 格式
 
@@ -90,9 +119,7 @@ footer ：（可选）关联的 issue 或 pull request 编号。
 
 ## 许可
 
-在为本项目做出贡献时，您同意您的贡献遵循本项目的[许可证](../LICENSE.md) 。
-
-当您第一次提交拉取请求时，GitHub Action 会提示您签署贡献者许可协议（Contributor License Agreement，CLA）。只有签署了 CLA ，本项目才会合入您的拉取请求。
+在为本项目做出贡献时，您同意您的贡献遵循本项目的[许可证](../LICENSE)。
 
 ## 获取帮助
 

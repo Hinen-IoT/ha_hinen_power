@@ -65,6 +65,7 @@ def test_device_entity_availability() -> None:
 
     assert sensor.available is True
     assert sensor.device_info["serial_number"] == "SN1"
+    assert sensor.device_info["entry_type"] is None
 
     coordinator.data = {}
     assert sensor.available is False

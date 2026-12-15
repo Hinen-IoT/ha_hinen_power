@@ -49,7 +49,7 @@ body:
       description: |
         > Please [set the log level](https://github.com/Hinen-IoT/ha_hinen_power/blob/main/CONTRIBUTING.md#reporting-bugs) to `debug` and try to reproduce the problem.
         > [Settings > System > Logs > DOWNLOAD FULL LOG](https://my.home-assistant.io/redirect/logs) > Filter `hinen_power`
-        > 请将[日志级别设置](https://github.com/XiaoMi/ha_hinen_power/blob/main/doc/CONTRIBUTING_zh.md#%E6%88%91%E5%8F%AF%E4%BB%A5%E5%A6%82%E4%BD%95%E8%B4%A1%E7%8C%AE)为 `debug` 并尝试复现问题。
+        > 请将[日志级别设置](https://github.com/Hinen-IoT/ha_hinen_power/blob/main/doc/CONTRIBUTING_zh.md#%E6%8A%A5%E5%91%8A%E9%97%AE%E9%A2%98)为 `debug` 并尝试复现问题。
         > [设置 > 系统 > 日志 > 下载完整日志](https://my.home-assistant.io/redirect/logs) > 筛选 `hinen_power`
 
   - type: input

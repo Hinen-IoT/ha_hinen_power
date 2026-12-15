@@ -1,344 +1,7 @@
-/**
- * Hinen Power Protection Card — custom Lovelace card for power protection mode time period configuration.
- *
- * Supports all 6 periods with: AC enable switch, start time selection, SOC %, and Power (W) inputs,
- * and a bulk save button that calls the `hinen_power.set_power_protection_mode_time_period` service.
- */
-
-import {
-  LitElement,
-  html,
-  css,
-} from "https://unpkg.com/lit-element@3.3.3/lit-element.js?module";
-
-/* ------------------------------------------------------------------ */
-/*  Card registration                                                  */
-/* ------------------------------------------------------------------ */
-
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "hinen-power-protection-card",
-  name: "Hinen Power Protection Card",
-  description:
-    "Power protection mode time-period configuration card (supports PowerProtectionModeTimePeriod bulk save)",
-  preview: false,
-});
-
-/* ------------------------------------------------------------------ */
-/*  i18n helper — resolve labels from hass language                    */
-/* ------------------------------------------------------------------ */
-
-const I18N = {
-  en: {
-    cardTitle: "Power Protection Mode Config",
-    period: "Period",
-    acEnable: "AC Enable",
-    startTime: "Start Time",
-    soc: "SOC (%)",
-    power: "Power (W)",
-    saving: "Saving…",
-    save: "Save to Device",
-    saveOk: "✓ Saved",
-    saveFail: "✗ Save failed: ",
-    loading: "Loading…",
-    noEntity: "Entity not found: ",
-    noDeviceId: "Cannot resolve device ID",
-    specsUnavailable:
-      "Device specs missing for: {fields}. Please restart HA or check device connection.",
-    addPeriod: "Add Period",
-    delete: "Delete",
-    errSocRange: "SOC must be between {soc_min} and {soc_max}",
-    errPowerRange: "Power must be between {power_min} and {power_max}",
-  },
-  zh: {
-    cardTitle: "保电模式配置",
-    period: "时段",
-    acEnable: "AC 使能",
-    startTime: "开始时间",
-    soc: "SOC (%)",
-    power: "功率 (W)",
-    saving: "保存中…",
-    save: "保存到设备",
-    saveOk: "✓ 保存成功",
-    saveFail: "✗ 保存失败：",
-    loading: "加载中…",
-    noEntity: "找不到实体：",
-    noDeviceId: "无法获取设备 ID",
-    specsUnavailable: "设备缺少规格信息：{fields}。请重启 HA 或检查设备连接。",
-    addPeriod: "添加时段",
-    delete: "删除",
-    errSocRange: "SOC 必须在 {soc_min} 到 {soc_max} 之间",
-    errPowerRange: "功率必须在 {power_min} 到 {power_max} 之间",
-  },
-};
-
-function t(hass) {
-  const lang = (hass && hass.language) || "en";
-  if (lang.startsWith("zh")) return I18N.zh;
-  return I18N.en;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Card class                                                         */
-/* ------------------------------------------------------------------ */
-
-class HinenPowerProtectionCard extends LitElement {
-  /* -------- reactive properties -------- */
-
-  static get properties() {
-    return {
-      hass: { type: Object },
-      config: { type: Object },
-      _periods: { state: true },
-      _saving: { state: true },
-      _status: { state: true },
-      _error: { state: true },
-      _deviceId: { state: true },
-      _fieldSpecs: { state: true },
-    };
-  }
-
-  /* -------- constructor -------- */
-
-  constructor() {
-    super();
-    this.hass = null;
-    this.config = null;
-    this._periods = null;
-    this._saving = false;
-    this._status = "";
-    this._error = "";
-    this._deviceId = "";
-  }
-
-  /* -------- lovelace config -------- */
-
-  setConfig(config) {
-    if (!config.entity) {
-      throw new Error(
-        'Missing required "entity" field (must point to the helper sensor)',
-      );
-    }
-    this.config = config;
-  }
-
-  getCardSize() {
-    return 4;
-  }
-
-  /* -------- hass setter (reactive bridge) -------- */
-
-  set hass(hass) {
-    this._hass = hass;
-
-    if (!this.config) return;
-
-    const entityId = this.config.entity;
-    const stateObj = hass.states[entityId];
-
-    if (!stateObj) {
-      this._error = `${t(hass).noEntity}${entityId}`;
-      this._periods = null;
-      return;
-    }
-
-    // Get API device ID from sensor attributes (not HA device registry)
-    const deviceId = stateObj.attributes.api_device_id;
-    if (!deviceId) {
-      this._error = hass.language?.startsWith?.("zh")
-        ? t(hass).noDeviceId
-        : t(hass).noDeviceId;
-      this._periods = null;
-      return;
-    }
-
-    this._error = this._deviceId !== deviceId ? "" : this._error;
-    this._deviceId = deviceId;
-
-    // Read field specs from sensor attributes (e.g. PeriodSOC: {min:10, max:100})
-    this._fieldSpecs = stateObj.attributes.field_specs || {};
-
-    // Check if required specs are available
-    const missingSpecs = this._getMissingSpecs();
-    if (missingSpecs.length > 0) {
-      const _t = t(hass);
-      this._error = _t.specsUnavailable.replace(
-        "{fields}",
-        missingSpecs.join(", "),
-      );
-      this._periods = null;
-      return;
-    }
-
-    // The helper sensor exposes power_protection_mode_time_period as a state attribute
-    const raw = stateObj.attributes.power_protection_mode_time_period || [];
-
-    // Only update if API data is actually different from local state
-    const newData = this._normalizePeriods(raw);
-    if (!this._isSamePeriods(this._periods, newData)) {
-      this._periods = newData;
-    }
-  }
-
-  _isSamePeriods(a, b) {
-    if (!a || !b) return false;
-    if (a.length !== b.length) return false;
-    return JSON.stringify(a) === JSON.stringify(b);
-  }
-
-  /** Check which required field specs are missing min/max. Returns array of field names. */
-  _getMissingSpecs() {
-    const required = ["PeriodSOC", "PeriodPower"];
-    return required.filter((field) => {
-      const spec = this._fieldSpecs[field] || {};
-      return spec.min == null || spec.max == null;
-    });
-  }
-
-  /** Read a spec value for a given field, with fallback. */
-  _spec(field, key, fallback) {
-    return this._fieldSpecs[field]?.[key] ?? fallback;
-  }
-
-  /* -------- private helpers -------- */
-
-  /** Normalise the raw periods array - keep actual data only, ensure at least 1. */
-  _normalizePeriods(periods) {
-    const empty = {
-      PeriodACEnable: 0,
-      PeriodStartTime: 0,
-      PeriodSOC: 0,
-      PeriodPower: 0,
-    };
-    // Only keep periods that have actual data (non-empty)
-    const result = (periods || [])
-      .filter(
-        (p) =>
-          p &&
-          (p.PeriodACEnable === 1 ||
-            p.PeriodStartTime > 0 ||
-            p.PeriodSOC > 0 ||
-            p.PeriodPower !== 0),
-      )
-      .map((p) => ({ ...empty, ...p }));
-    // Ensure at least 1 period
-    if (result.length === 0) {
-      result.push({ ...empty });
-    }
-    return result;
-  }
-
-  /* -------- mutators -------- */
-
-  _updatePeriod(index, patch) {
-    this._periods = [
-      ...this._periods.slice(0, index),
-      { ...this._periods[index], ...patch },
-      ...this._periods.slice(index + 1),
-    ];
-  }
-
-  _addPeriod() {
-    if (this._periods.length >= 20) {
-      return;
-    }
-    const empty = {
-      PeriodACEnable: 0,
-      PeriodStartTime: 0,
-      PeriodSOC: 0,
-      PeriodPower: 0,
-    };
-    this._periods = [...this._periods, { ...empty }];
-  }
-
-  _deletePeriod(index) {
-    if (this._periods.length <= 1) {
-      return;
-    }
-    this._periods = [
-      ...this._periods.slice(0, index),
-      ...this._periods.slice(index + 1),
-    ];
-  }
-
-  _minutesToTime(minutes) {
-    if (typeof minutes !== "number" || Number.isNaN(minutes)) minutes = 0;
-    minutes = Math.max(0, Math.min(1440, minutes)); // allow 1440 for 24:00
-    const h = String(Math.floor(minutes / 60)).padStart(2, "0");
-    const m = String(minutes % 60).padStart(2, "0");
-    return `${h}:${m}`;
-  }
-
-  _timeToMinutes(timeStr) {
-    if (!timeStr || !/^\d{1,2}:\d{2}(:\d{2})?$/.test(timeStr)) return 0;
-    const parts = timeStr.split(":").map(Number);
-    return parts[0] * 60 + (parts[1] || 0);
-  }
-
-  async _save() {
-    this._saving = true;
-    this._status = "";
-    this.requestUpdate();
-
-    try {
-      // Frontend validation before sending to service
-      this._validatePeriods();
-
-      await this._hass.callService(
-        "hinen_power",
-        "set_power_protection_mode_time_period",
-        {
-          device_id: this._deviceId,
-          periods: this._periods,
-        },
-      );
-      const _t = t(this._hass);
-      this._status = _t.saveOk;
-    } catch (err) {
-      const _t = t(this._hass);
-      this._status = _t.saveFail + (err.message || err);
-    } finally {
-      this._saving = false;
-      this.requestUpdate();
-      // Clear status message after 3 s
-      setTimeout(() => {
-        this._status = "";
-        this.requestUpdate();
-      }, 3000);
-    }
-  }
-
-  _validatePeriods() {
-    const _t = t(this._hass);
-
-    // Check each period
-    for (let i = 0; i < this._periods.length; i++) {
-      const p = this._periods[i];
-
-      // Validate SOC range using device specs
-      const socMin = this._spec("PeriodSOC", "min", 0);
-      const socMax = this._spec("PeriodSOC", "max", 100);
-      if (p.PeriodSOC < socMin || p.PeriodSOC > socMax) {
-        throw new Error(
-          `${_t.period} ${i + 1}: ${_t.errSocRange.replace("{soc_min}", socMin).replace("{soc_max}", socMax)}`,
-        );
-      }
-
-      // Validate Power range using device specs
-      const powerMin = this._spec("PeriodPower", "min", 0);
-      const powerMax = this._spec("PeriodPower", "max", 12000);
-      if (p.PeriodPower < powerMin || p.PeriodPower > powerMax) {
-        throw new Error(
-          `${_t.period} ${i + 1}: ${_t.errPowerRange.replace("{power_min}", powerMin).replace("{power_max}", powerMax)}`,
-        );
-      }
-    }
-  }
-
-  /* -------- styles -------- */
-
-  static get styles() {
-    return css`
+/* Generated by `npm run build` from frontend/ - do not edit. */
+var N=globalThis,R=N.ShadowRoot&&(N.ShadyCSS===void 0||N.ShadyCSS.nativeShadow)&&"adoptedStyleSheets"in Document.prototype&&"replace"in CSSStyleSheet.prototype,D=Symbol(),Y=new WeakMap,P=class{constructor(e,t,s){if(this._$cssResult$=!0,s!==D)throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");this.cssText=e,this.t=t}get styleSheet(){let e=this.o,t=this.t;if(R&&e===void 0){let s=t!==void 0&&t.length===1;s&&(e=Y.get(t)),e===void 0&&((this.o=e=new CSSStyleSheet).replaceSync(this.cssText),s&&Y.set(t,e))}return e}toString(){return this.cssText}},ee=r=>new P(typeof r=="string"?r:r+"",void 0,D),I=(r,...e)=>{let t=r.length===1?r[0]:e.reduce((s,i,o)=>s+(n=>{if(n._$cssResult$===!0)return n.cssText;if(typeof n=="number")return n;throw Error("Value passed to 'css' function must be a 'css' function result: "+n+". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.")})(i)+r[o+1],r[0]);return new P(t,r,D)},te=(r,e)=>{if(R)r.adoptedStyleSheets=e.map(t=>t instanceof CSSStyleSheet?t:t.styleSheet);else for(let t of e){let s=document.createElement("style"),i=N.litNonce;i!==void 0&&s.setAttribute("nonce",i),s.textContent=t.cssText,r.appendChild(s)}},j=R?r=>r:r=>r instanceof CSSStyleSheet?(e=>{let t="";for(let s of e.cssRules)t+=s.cssText;return ee(t)})(r):r;var{is:ge,defineProperty:ve,getOwnPropertyDescriptor:ye,getOwnPropertyNames:be,getOwnPropertySymbols:Ae,getPrototypeOf:we}=Object,H=globalThis,se=H.trustedTypes,Se=se?se.emptyScript:"",xe=H.reactiveElementPolyfillSupport,E=(r,e)=>r,L={toAttribute(r,e){switch(e){case Boolean:r=r?Se:null;break;case Object:case Array:r=r==null?r:JSON.stringify(r)}return r},fromAttribute(r,e){let t=r;switch(e){case Boolean:t=r!==null;break;case Number:t=r===null?null:Number(r);break;case Object:case Array:try{t=JSON.parse(r)}catch{t=null}}return t}},re=(r,e)=>!ge(r,e),ie={attribute:!0,type:String,converter:L,reflect:!1,useDefault:!1,hasChanged:re};Symbol.metadata??=Symbol("metadata"),H.litPropertyMetadata??=new WeakMap;var _=class extends HTMLElement{static addInitializer(e){this._$Ei(),(this.l??=[]).push(e)}static get observedAttributes(){return this.finalize(),this._$Eh&&[...this._$Eh.keys()]}static createProperty(e,t=ie){if(t.state&&(t.attribute=!1),this._$Ei(),this.prototype.hasOwnProperty(e)&&((t=Object.create(t)).wrapped=!0),this.elementProperties.set(e,t),!t.noAccessor){let s=Symbol(),i=this.getPropertyDescriptor(e,s,t);i!==void 0&&ve(this.prototype,e,i)}}static getPropertyDescriptor(e,t,s){let{get:i,set:o}=ye(this.prototype,e)??{get(){return this[t]},set(n){this[t]=n}};return{get:i,set(n){let d=i?.call(this);o?.call(this,n),this.requestUpdate(e,d,s)},configurable:!0,enumerable:!0}}static getPropertyOptions(e){return this.elementProperties.get(e)??ie}static _$Ei(){if(this.hasOwnProperty(E("elementProperties")))return;let e=we(this);e.finalize(),e.l!==void 0&&(this.l=[...e.l]),this.elementProperties=new Map(e.elementProperties)}static finalize(){if(this.hasOwnProperty(E("finalized")))return;if(this.finalized=!0,this._$Ei(),this.hasOwnProperty(E("properties"))){let t=this.properties,s=[...be(t),...Ae(t)];for(let i of s)this.createProperty(i,t[i])}let e=this[Symbol.metadata];if(e!==null){let t=litPropertyMetadata.get(e);if(t!==void 0)for(let[s,i]of t)this.elementProperties.set(s,i)}this._$Eh=new Map;for(let[t,s]of this.elementProperties){let i=this._$Eu(t,s);i!==void 0&&this._$Eh.set(i,t)}this.elementStyles=this.finalizeStyles(this.styles)}static finalizeStyles(e){let t=[];if(Array.isArray(e)){let s=new Set(e.flat(1/0).reverse());for(let i of s)t.unshift(j(i))}else e!==void 0&&t.push(j(e));return t}static _$Eu(e,t){let s=t.attribute;return s===!1?void 0:typeof s=="string"?s:typeof e=="string"?e.toLowerCase():void 0}constructor(){super(),this._$Ep=void 0,this.isUpdatePending=!1,this.hasUpdated=!1,this._$Em=null,this._$Ev()}_$Ev(){this._$ES=new Promise(e=>this.enableUpdating=e),this._$AL=new Map,this._$E_(),this.requestUpdate(),this.constructor.l?.forEach(e=>e(this))}addController(e){(this._$EO??=new Set).add(e),this.renderRoot!==void 0&&this.isConnected&&e.hostConnected?.()}removeController(e){this._$EO?.delete(e)}_$E_(){let e=new Map,t=this.constructor.elementProperties;for(let s of t.keys())this.hasOwnProperty(s)&&(e.set(s,this[s]),delete this[s]);e.size>0&&(this._$Ep=e)}createRenderRoot(){let e=this.shadowRoot??this.attachShadow(this.constructor.shadowRootOptions);return te(e,this.constructor.elementStyles),e}connectedCallback(){this.renderRoot??=this.createRenderRoot(),this.enableUpdating(!0),this._$EO?.forEach(e=>e.hostConnected?.())}enableUpdating(e){}disconnectedCallback(){this._$EO?.forEach(e=>e.hostDisconnected?.())}attributeChangedCallback(e,t,s){this._$AK(e,s)}_$ET(e,t){let s=this.constructor.elementProperties.get(e),i=this.constructor._$Eu(e,s);if(i!==void 0&&s.reflect===!0){let o=(s.converter?.toAttribute!==void 0?s.converter:L).toAttribute(t,s.type);this._$Em=e,o==null?this.removeAttribute(i):this.setAttribute(i,o),this._$Em=null}}_$AK(e,t){let s=this.constructor,i=s._$Eh.get(e);if(i!==void 0&&this._$Em!==i){let o=s.getPropertyOptions(i),n=typeof o.converter=="function"?{fromAttribute:o.converter}:o.converter?.fromAttribute!==void 0?o.converter:L;this._$Em=i;let d=n.fromAttribute(t,o.type);this[i]=d??this._$Ej?.get(i)??d,this._$Em=null}}requestUpdate(e,t,s,i=!1,o){if(e!==void 0){let n=this.constructor;if(i===!1&&(o=this[e]),s??=n.getPropertyOptions(e),!((s.hasChanged??re)(o,t)||s.useDefault&&s.reflect&&o===this._$Ej?.get(e)&&!this.hasAttribute(n._$Eu(e,s))))return;this.C(e,t,s)}this.isUpdatePending===!1&&(this._$ES=this._$EP())}C(e,t,{useDefault:s,reflect:i,wrapped:o},n){s&&!(this._$Ej??=new Map).has(e)&&(this._$Ej.set(e,n??t??this[e]),o!==!0||n!==void 0)||(this._$AL.has(e)||(this.hasUpdated||s||(t=void 0),this._$AL.set(e,t)),i===!0&&this._$Em!==e&&(this._$Eq??=new Set).add(e))}async _$EP(){this.isUpdatePending=!0;try{await this._$ES}catch(t){Promise.reject(t)}let e=this.scheduleUpdate();return e!=null&&await e,!this.isUpdatePending}scheduleUpdate(){return this.performUpdate()}performUpdate(){if(!this.isUpdatePending)return;if(!this.hasUpdated){if(this.renderRoot??=this.createRenderRoot(),this._$Ep){for(let[i,o]of this._$Ep)this[i]=o;this._$Ep=void 0}let s=this.constructor.elementProperties;if(s.size>0)for(let[i,o]of s){let{wrapped:n}=o,d=this[i];n!==!0||this._$AL.has(i)||d===void 0||this.C(i,void 0,o,d)}}let e=!1,t=this._$AL;try{e=this.shouldUpdate(t),e?(this.willUpdate(t),this._$EO?.forEach(s=>s.hostUpdate?.()),this.update(t)):this._$EM()}catch(s){throw e=!1,this._$EM(),s}e&&this._$AE(t)}willUpdate(e){}_$AE(e){this._$EO?.forEach(t=>t.hostUpdated?.()),this.hasUpdated||(this.hasUpdated=!0,this.firstUpdated(e)),this.updated(e)}_$EM(){this._$AL=new Map,this.isUpdatePending=!1}get updateComplete(){return this.getUpdateComplete()}getUpdateComplete(){return this._$ES}shouldUpdate(e){return!0}update(e){this._$Eq&&=this._$Eq.forEach(t=>this._$ET(t,this[t])),this._$EM()}updated(e){}firstUpdated(e){}};_.elementStyles=[],_.shadowRootOptions={mode:"open"},_[E("elementProperties")]=new Map,_[E("finalized")]=new Map,xe?.({ReactiveElement:_}),(H.reactiveElementVersions??=[]).push("2.1.2");var K=globalThis,oe=r=>r,z=K.trustedTypes,ne=z?z.createPolicy("lit-html",{createHTML:r=>r}):void 0,pe="$lit$",f=`lit$${Math.random().toFixed(9).slice(2)}$`,ue="?"+f,Pe=`<${ue}>`,A=document,O=()=>A.createComment(""),T=r=>r===null||typeof r!="object"&&typeof r!="function",Z=Array.isArray,Ee=r=>Z(r)||typeof r?.[Symbol.iterator]=="function",B=`[ 	
+\f\r]`,C=/<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g,ae=/-->/g,de=/>/g,y=RegExp(`>|${B}(?:([^\\s"'>=/]+)(${B}*=${B}*(?:[^ 	
+\f\r"'\`<>=]|("|')|))|$)`,"g"),he=/'/g,ce=/"/g,_e=/^(?:script|style|textarea|title)$/i,G=r=>(e,...t)=>({_$litType$:r,strings:e,values:t}),$=G(1),Re=G(2),He=G(3),w=Symbol.for("lit-noChange"),l=Symbol.for("lit-nothing"),le=new WeakMap,b=A.createTreeWalker(A,129);function me(r,e){if(!Z(r)||!r.hasOwnProperty("raw"))throw Error("invalid template strings array");return ne!==void 0?ne.createHTML(e):e}var Ce=(r,e)=>{let t=r.length-1,s=[],i,o=e===2?"<svg>":e===3?"<math>":"",n=C;for(let d=0;d<t;d++){let a=r[d],c,p,h=-1,u=0;for(;u<a.length&&(n.lastIndex=u,p=n.exec(a),p!==null);)u=n.lastIndex,n===C?p[1]==="!--"?n=ae:p[1]!==void 0?n=de:p[2]!==void 0?(_e.test(p[2])&&(i=RegExp("</"+p[2],"g")),n=y):p[3]!==void 0&&(n=y):n===y?p[0]===">"?(n=i??C,h=-1):p[1]===void 0?h=-2:(h=n.lastIndex-p[2].length,c=p[1],n=p[3]===void 0?y:p[3]==='"'?ce:he):n===ce||n===he?n=y:n===ae||n===de?n=C:(n=y,i=void 0);let m=n===y&&r[d+1].startsWith("/>")?" ":"";o+=n===C?a+Pe:h>=0?(s.push(c),a.slice(0,h)+pe+a.slice(h)+f+m):a+f+(h===-2?d:m)}return[me(r,o+(r[t]||"<?>")+(e===2?"</svg>":e===3?"</math>":"")),s]},M=class r{constructor({strings:e,_$litType$:t},s){let i;this.parts=[];let o=0,n=0,d=e.length-1,a=this.parts,[c,p]=Ce(e,t);if(this.el=r.createElement(c,s),b.currentNode=this.el.content,t===2||t===3){let h=this.el.content.firstChild;h.replaceWith(...h.childNodes)}for(;(i=b.nextNode())!==null&&a.length<d;){if(i.nodeType===1){if(i.hasAttributes())for(let h of i.getAttributeNames())if(h.endsWith(pe)){let u=p[n++],m=i.getAttribute(h).split(f),k=/([.?@])?(.*)/.exec(u);a.push({type:1,index:o,name:k[2],strings:m,ctor:k[1]==="."?W:k[1]==="?"?V:k[1]==="@"?F:x}),i.removeAttribute(h)}else h.startsWith(f)&&(a.push({type:6,index:o}),i.removeAttribute(h));if(_e.test(i.tagName)){let h=i.textContent.split(f),u=h.length-1;if(u>0){i.textContent=z?z.emptyScript:"";for(let m=0;m<u;m++)i.append(h[m],O()),b.nextNode(),a.push({type:2,index:++o});i.append(h[u],O())}}}else if(i.nodeType===8)if(i.data===ue)a.push({type:2,index:o});else{let h=-1;for(;(h=i.data.indexOf(f,h+1))!==-1;)a.push({type:7,index:o}),h+=f.length-1}o++}}static createElement(e,t){let s=A.createElement("template");return s.innerHTML=e,s}};function S(r,e,t=r,s){if(e===w)return e;let i=s!==void 0?t._$Co?.[s]:t._$Cl,o=T(e)?void 0:e._$litDirective$;return i?.constructor!==o&&(i?._$AO?.(!1),o===void 0?i=void 0:(i=new o(r),i._$AT(r,t,s)),s!==void 0?(t._$Co??=[])[s]=i:t._$Cl=i),i!==void 0&&(e=S(r,i._$AS(r,e.values),i,s)),e}var q=class{constructor(e,t){this._$AV=[],this._$AN=void 0,this._$AD=e,this._$AM=t}get parentNode(){return this._$AM.parentNode}get _$AU(){return this._$AM._$AU}u(e){let{el:{content:t},parts:s}=this._$AD,i=(e?.creationScope??A).importNode(t,!0);b.currentNode=i;let o=b.nextNode(),n=0,d=0,a=s[0];for(;a!==void 0;){if(n===a.index){let c;a.type===2?c=new U(o,o.nextSibling,this,e):a.type===1?c=new a.ctor(o,a.name,a.strings,this,e):a.type===6&&(c=new J(o,this,e)),this._$AV.push(c),a=s[++d]}n!==a?.index&&(o=b.nextNode(),n++)}return b.currentNode=A,i}p(e){let t=0;for(let s of this._$AV)s!==void 0&&(s.strings!==void 0?(s._$AI(e,s,t),t+=s.strings.length-2):s._$AI(e[t])),t++}},U=class r{get _$AU(){return this._$AM?._$AU??this._$Cv}constructor(e,t,s,i){this.type=2,this._$AH=l,this._$AN=void 0,this._$AA=e,this._$AB=t,this._$AM=s,this.options=i,this._$Cv=i?.isConnected??!0}get parentNode(){let e=this._$AA.parentNode,t=this._$AM;return t!==void 0&&e?.nodeType===11&&(e=t.parentNode),e}get startNode(){return this._$AA}get endNode(){return this._$AB}_$AI(e,t=this){e=S(this,e,t),T(e)?e===l||e==null||e===""?(this._$AH!==l&&this._$AR(),this._$AH=l):e!==this._$AH&&e!==w&&this._(e):e._$litType$!==void 0?this.$(e):e.nodeType!==void 0?this.T(e):Ee(e)?this.k(e):this._(e)}O(e){return this._$AA.parentNode.insertBefore(e,this._$AB)}T(e){this._$AH!==e&&(this._$AR(),this._$AH=this.O(e))}_(e){this._$AH!==l&&T(this._$AH)?this._$AA.nextSibling.data=e:this.T(A.createTextNode(e)),this._$AH=e}$(e){let{values:t,_$litType$:s}=e,i=typeof s=="number"?this._$AC(e):(s.el===void 0&&(s.el=M.createElement(me(s.h,s.h[0]),this.options)),s);if(this._$AH?._$AD===i)this._$AH.p(t);else{let o=new q(i,this),n=o.u(this.options);o.p(t),this.T(n),this._$AH=o}}_$AC(e){let t=le.get(e.strings);return t===void 0&&le.set(e.strings,t=new M(e)),t}k(e){Z(this._$AH)||(this._$AH=[],this._$AR());let t=this._$AH,s,i=0;for(let o of e)i===t.length?t.push(s=new r(this.O(O()),this.O(O()),this,this.options)):s=t[i],s._$AI(o),i++;i<t.length&&(this._$AR(s&&s._$AB.nextSibling,i),t.length=i)}_$AR(e=this._$AA.nextSibling,t){for(this._$AP?.(!1,!0,t);e!==this._$AB;){let s=oe(e).nextSibling;oe(e).remove(),e=s}}setConnected(e){this._$AM===void 0&&(this._$Cv=e,this._$AP?.(e))}},x=class{get tagName(){return this.element.tagName}get _$AU(){return this._$AM._$AU}constructor(e,t,s,i,o){this.type=1,this._$AH=l,this._$AN=void 0,this.element=e,this.name=t,this._$AM=i,this.options=o,s.length>2||s[0]!==""||s[1]!==""?(this._$AH=Array(s.length-1).fill(new String),this.strings=s):this._$AH=l}_$AI(e,t=this,s,i){let o=this.strings,n=!1;if(o===void 0)e=S(this,e,t,0),n=!T(e)||e!==this._$AH&&e!==w,n&&(this._$AH=e);else{let d=e,a,c;for(e=o[0],a=0;a<o.length-1;a++)c=S(this,d[s+a],t,a),c===w&&(c=this._$AH[a]),n||=!T(c)||c!==this._$AH[a],c===l?e=l:e!==l&&(e+=(c??"")+o[a+1]),this._$AH[a]=c}n&&!i&&this.j(e)}j(e){e===l?this.element.removeAttribute(this.name):this.element.setAttribute(this.name,e??"")}},W=class extends x{constructor(){super(...arguments),this.type=3}j(e){this.element[this.name]=e===l?void 0:e}},V=class extends x{constructor(){super(...arguments),this.type=4}j(e){this.element.toggleAttribute(this.name,!!e&&e!==l)}},F=class extends x{constructor(e,t,s,i,o){super(e,t,s,i,o),this.type=5}_$AI(e,t=this){if((e=S(this,e,t,0)??l)===w)return;let s=this._$AH,i=e===l&&s!==l||e.capture!==s.capture||e.once!==s.once||e.passive!==s.passive,o=e!==l&&(s===l||i);i&&this.element.removeEventListener(this.name,this,s),o&&this.element.addEventListener(this.name,this,e),this._$AH=e}handleEvent(e){typeof this._$AH=="function"?this._$AH.call(this.options?.host??this.element,e):this._$AH.handleEvent(e)}},J=class{constructor(e,t,s){this.element=e,this.type=6,this._$AN=void 0,this._$AM=t,this.options=s}get _$AU(){return this._$AM._$AU}_$AI(e){S(this,e)}};var Oe=K.litHtmlPolyfillSupport;Oe?.(M,U),(K.litHtmlVersions??=[]).push("3.3.3");var fe=(r,e,t)=>{let s=t?.renderBefore??e,i=s._$litPart$;if(i===void 0){let o=t?.renderBefore??null;s._$litPart$=i=new U(e.insertBefore(O(),o),o,void 0,t??{})}return i._$AI(r),i};var Q=globalThis,g=class extends _{constructor(){super(...arguments),this.renderOptions={host:this},this._$Do=void 0}createRenderRoot(){let e=super.createRenderRoot();return this.renderOptions.renderBefore??=e.firstChild,e}update(e){let t=this.render();this.hasUpdated||(this.renderOptions.isConnected=this.isConnected),super.update(e),this._$Do=fe(t,this.renderRoot,this.renderOptions)}connectedCallback(){super.connectedCallback(),this._$Do?.setConnected(!0)}disconnectedCallback(){super.disconnectedCallback(),this._$Do?.setConnected(!1)}render(){return w}};g._$litElement$=!0,g.finalized=!0,Q.litElementHydrateSupport?.({LitElement:g});var Te=Q.litElementPolyfillSupport;Te?.({LitElement:g});(Q.litElementVersions??=[]).push("4.2.2");window.customCards=window.customCards||[];window.customCards.push({type:"hinen-power-protection-card",name:"Hinen Power Protection Card",description:"Power protection mode time-period configuration card (supports PowerProtectionModeTimePeriod bulk save)",preview:!1});var $e={en:{cardTitle:"Power Protection Mode Config",period:"Period",acEnable:"AC Enable",startTime:"Start Time",soc:"SOC (%)",power:"Power (W)",saving:"Saving\u2026",save:"Save to Device",saveOk:"\u2713 Saved",saveFail:"\u2717 Save failed: ",loading:"Loading\u2026",noEntity:"Entity not found: ",noDeviceId:"Cannot resolve device ID",specsUnavailable:"Device specs missing for: {fields}. Please restart HA or check device connection.",addPeriod:"Add Period",delete:"Delete",errSocRange:"SOC must be between {soc_min} and {soc_max}",errPowerRange:"Power must be between {power_min} and {power_max}"},zh:{cardTitle:"\u4FDD\u7535\u6A21\u5F0F\u914D\u7F6E",period:"\u65F6\u6BB5",acEnable:"AC \u4F7F\u80FD",startTime:"\u5F00\u59CB\u65F6\u95F4",soc:"SOC (%)",power:"\u529F\u7387 (W)",saving:"\u4FDD\u5B58\u4E2D\u2026",save:"\u4FDD\u5B58\u5230\u8BBE\u5907",saveOk:"\u2713 \u4FDD\u5B58\u6210\u529F",saveFail:"\u2717 \u4FDD\u5B58\u5931\u8D25\uFF1A",loading:"\u52A0\u8F7D\u4E2D\u2026",noEntity:"\u627E\u4E0D\u5230\u5B9E\u4F53\uFF1A",noDeviceId:"\u65E0\u6CD5\u83B7\u53D6\u8BBE\u5907 ID",specsUnavailable:"\u8BBE\u5907\u7F3A\u5C11\u89C4\u683C\u4FE1\u606F\uFF1A{fields}\u3002\u8BF7\u91CD\u542F HA \u6216\u68C0\u67E5\u8BBE\u5907\u8FDE\u63A5\u3002",addPeriod:"\u6DFB\u52A0\u65F6\u6BB5",delete:"\u5220\u9664",errSocRange:"SOC \u5FC5\u987B\u5728 {soc_min} \u5230 {soc_max} \u4E4B\u95F4",errPowerRange:"\u529F\u7387\u5FC5\u987B\u5728 {power_min} \u5230 {power_max} \u4E4B\u95F4"}};function v(r){return(r&&r.language||"en").startsWith("zh")?$e.zh:$e.en}var X=class extends g{static get properties(){return{hass:{type:Object},config:{type:Object},_periods:{state:!0},_saving:{state:!0},_status:{state:!0},_error:{state:!0},_deviceId:{state:!0},_fieldSpecs:{state:!0}}}constructor(){super(),this.hass=null,this.config=null,this._periods=null,this._saving=!1,this._status="",this._error="",this._deviceId=""}setConfig(e){if(!e.entity)throw new Error('Missing required "entity" field (must point to the helper sensor)');this.config=e}getCardSize(){return 4}set hass(e){if(this._hass=e,!this.config)return;let t=this.config.entity,s=e.states[t];if(!s){this._error=`${v(e).noEntity}${t}`,this._periods=null;return}let i=s.attributes.api_device_id;if(!i){this._error=(e.language?.startsWith?.("zh"),v(e).noDeviceId),this._periods=null;return}this._error=this._deviceId!==i?"":this._error,this._deviceId=i,this._fieldSpecs=s.attributes.field_specs||{};let o=this._getMissingSpecs();if(o.length>0){let a=v(e);this._error=a.specsUnavailable.replace("{fields}",o.join(", ")),this._periods=null;return}let n=s.attributes.power_protection_mode_time_period||[],d=this._normalizePeriods(n);this._isSamePeriods(this._periods,d)||(this._periods=d)}_isSamePeriods(e,t){return!e||!t||e.length!==t.length?!1:JSON.stringify(e)===JSON.stringify(t)}_getMissingSpecs(){return["PeriodSOC","PeriodPower"].filter(t=>{let s=this._fieldSpecs[t]||{};return s.min==null||s.max==null})}_spec(e,t,s){return this._fieldSpecs[e]?.[t]??s}_normalizePeriods(e){let t={PeriodACEnable:0,PeriodStartTime:0,PeriodSOC:0,PeriodPower:0},s=(e||[]).filter(i=>i&&(i.PeriodACEnable===1||i.PeriodStartTime>0||i.PeriodSOC>0||i.PeriodPower!==0)).map(i=>({...t,...i}));return s.length===0&&s.push({...t}),s}_updatePeriod(e,t){this._periods=[...this._periods.slice(0,e),{...this._periods[e],...t},...this._periods.slice(e+1)]}_addPeriod(){if(this._periods.length>=20)return;let e={PeriodACEnable:0,PeriodStartTime:0,PeriodSOC:0,PeriodPower:0};this._periods=[...this._periods,{...e}]}_deletePeriod(e){this._periods.length<=1||(this._periods=[...this._periods.slice(0,e),...this._periods.slice(e+1)])}_minutesToTime(e){(typeof e!="number"||Number.isNaN(e))&&(e=0),e=Math.max(0,Math.min(1440,e));let t=String(Math.floor(e/60)).padStart(2,"0"),s=String(e%60).padStart(2,"0");return`${t}:${s}`}_timeToMinutes(e){if(!e||!/^\d{1,2}:\d{2}(:\d{2})?$/.test(e))return 0;let t=e.split(":").map(Number);return t[0]*60+(t[1]||0)}async _save(){this._saving=!0,this._status="",this.requestUpdate();try{this._validatePeriods(),await this._hass.callService("hinen_power","set_power_protection_mode_time_period",{device_id:this._deviceId,periods:this._periods});let e=v(this._hass);this._status=e.saveOk}catch(e){let t=v(this._hass);this._status=t.saveFail+(e.message||e)}finally{this._saving=!1,this.requestUpdate(),setTimeout(()=>{this._status="",this.requestUpdate()},3e3)}}_validatePeriods(){let e=v(this._hass);for(let t=0;t<this._periods.length;t++){let s=this._periods[t],i=this._spec("PeriodSOC","min",0),o=this._spec("PeriodSOC","max",100);if(s.PeriodSOC<i||s.PeriodSOC>o)throw new Error(`${e.period} ${t+1}: ${e.errSocRange.replace("{soc_min}",i).replace("{soc_max}",o)}`);let n=this._spec("PeriodPower","min",0),d=this._spec("PeriodPower","max",12e3);if(s.PeriodPower<n||s.PeriodPower>d)throw new Error(`${e.period} ${t+1}: ${e.errPowerRange.replace("{power_min}",n).replace("{power_max}",d)}`)}}static get styles(){return I`
       :host {
         display: block;
       }
@@ -534,62 +197,36 @@ class HinenPowerProtectionCard extends LitElement {
       .loading {
         color: var(--secondary-text-color, #727272);
       }
-    `;
-  }
-
-  /* -------- render -------- */
-
-  render() {
-    const _t = t(this._hass);
-
-    if (this._error) {
-      return html`<ha-card>
+    `}render(){let e=v(this._hass);if(this._error)return $`<ha-card>
         <div class="error">${this._error}</div>
-      </ha-card>`;
-    }
-
-    if (!this._periods) {
-      return html`<ha-card>
-        <div class="loading">${_t.loading}</div>
-      </ha-card>`;
-    }
-
-    const statusOk = this._status.startsWith("✓");
-    const canAdd = this._periods.length < 20;
-    const canDelete = this._periods.length > 1;
-
-    return html`
+      </ha-card>`;if(!this._periods)return $`<ha-card>
+        <div class="loading">${e.loading}</div>
+      </ha-card>`;let t=this._status.startsWith("\u2713"),s=this._periods.length<20,i=this._periods.length>1;return $`
       <ha-card>
         <div class="card-header">
-          <span>${_t.cardTitle}</span>
+          <span>${e.cardTitle}</span>
         </div>
         <div class="card-content">
-          ${this._periods.map(
-            (period, idx) => html`
+          ${this._periods.map((o,n)=>$`
               <div class="period-card">
                 <div class="period-header">
-                  <span class="period-title">${_t.period} ${idx + 1}</span>
-                  ${canDelete
-                    ? html`<button
+                  <span class="period-title">${e.period} ${n+1}</span>
+                  ${i?$`<button
                         class="delete-btn"
-                        @click=${() => this._deletePeriod(idx)}
-                        title="${_t.delete}"
+                        @click=${()=>this._deletePeriod(n)}
+                        title="${e.delete}"
                       >
                         ×
-                      </button>`
-                    : ""}
+                      </button>`:""}
                 </div>
                 <div class="period-content">
                   <!-- AC enable -->
                   <div class="field">
                     <div class="enable-row">
-                      <span class="field-label">${_t.acEnable}</span>
+                      <span class="field-label">${e.acEnable}</span>
                       <ha-switch
-                        .checked=${period.PeriodACEnable === 1}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            PeriodACEnable: e.target.checked ? 1 : 0,
-                          })}
+                        .checked=${o.PeriodACEnable===1}
+                        @change=${d=>this._updatePeriod(n,{PeriodACEnable:d.target.checked?1:0})}
                       ></ha-switch>
                     </div>
                   </div>
@@ -597,23 +234,14 @@ class HinenPowerProtectionCard extends LitElement {
                   <!-- start time -->
                   <div class="time-row">
                     <div class="time-input-wrapper">
-                      <label class="time-label">${_t.startTime}</label>
+                      <label class="time-label">${e.startTime}</label>
                       <input
                         type="time"
                         class="time-input"
-                        min=${this._minutesToTime(
-                          this._spec("PeriodStartTime", "min", 0),
-                        )}
-                        max=${this._minutesToTime(
-                          this._spec("PeriodStartTime", "max", 1440),
-                        )}
-                        .value=${this._minutesToTime(period.PeriodStartTime)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            PeriodStartTime: this._timeToMinutes(
-                              e.target.value,
-                            ),
-                          })}
+                        min=${this._minutesToTime(this._spec("PeriodStartTime","min",0))}
+                        max=${this._minutesToTime(this._spec("PeriodStartTime","max",1440))}
+                        .value=${this._minutesToTime(o.PeriodStartTime)}
+                        @change=${d=>this._updatePeriod(n,{PeriodStartTime:this._timeToMinutes(d.target.value)})}
                       />
                     </div>
                   </div>
@@ -622,83 +250,73 @@ class HinenPowerProtectionCard extends LitElement {
                   <div class="field">
                     <div class="number-row">
                       <ha-textfield
-                        label="${_t.soc}"
+                        label="${e.soc}"
                         type="number"
-                        min=${this._spec("PeriodSOC", "min", 0)}
-                        max=${this._spec("PeriodSOC", "max", 100)}
-                        step=${this._spec("PeriodSOC", "step", 1)}
-                        validationMessage="${_t.errSocRange
-                          .replace(
-                            "{soc_min}",
-                            this._spec("PeriodSOC", "min", 0),
-                          )
-                          .replace(
-                            "{soc_max}",
-                            this._spec("PeriodSOC", "max", 100),
-                          )}"
-                        .value=${String(period.PeriodSOC)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            PeriodSOC: parseInt(e.target.value, 10) || 0,
-                          })}
+                        min=${this._spec("PeriodSOC","min",0)}
+                        max=${this._spec("PeriodSOC","max",100)}
+                        step=${this._spec("PeriodSOC","step",1)}
+                        validationMessage="${e.errSocRange.replace("{soc_min}",this._spec("PeriodSOC","min",0)).replace("{soc_max}",this._spec("PeriodSOC","max",100))}"
+                        .value=${String(o.PeriodSOC)}
+                        @change=${d=>this._updatePeriod(n,{PeriodSOC:parseInt(d.target.value,10)||0})}
                       ></ha-textfield>
                       <ha-textfield
-                        label="${_t.power}"
+                        label="${e.power}"
                         type="number"
-                        min=${this._spec("PeriodPower", "min", 0)}
-                        max=${this._spec("PeriodPower", "max", 12000)}
-                        step=${this._spec("PeriodPower", "step", 1)}
-                        validationMessage="${_t.errPowerRange
-                          .replace(
-                            "{power_min}",
-                            this._spec("PeriodPower", "min", 0),
-                          )
-                          .replace(
-                            "{power_max}",
-                            this._spec("PeriodPower", "max", 12000),
-                          )}"
-                        .value=${String(period.PeriodPower)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            PeriodPower: parseInt(e.target.value, 10) || 0,
-                          })}
+                        min=${this._spec("PeriodPower","min",0)}
+                        max=${this._spec("PeriodPower","max",12e3)}
+                        step=${this._spec("PeriodPower","step",1)}
+                        validationMessage="${e.errPowerRange.replace("{power_min}",this._spec("PeriodPower","min",0)).replace("{power_max}",this._spec("PeriodPower","max",12e3))}"
+                        .value=${String(o.PeriodPower)}
+                        @change=${d=>this._updatePeriod(n,{PeriodPower:parseInt(d.target.value,10)||0})}
                       ></ha-textfield>
                     </div>
                   </div>
                 </div>
               </div>
-            `,
-          )}
+            `)}
 
           <!-- add period button -->
-          ${canAdd
-            ? html`<button
+          ${s?$`<button
                 class="add-period-btn"
-                @click=${() => this._addPeriod()}
+                @click=${()=>this._addPeriod()}
               >
-                + ${_t.addPeriod}
-              </button>`
-            : ""}
+                + ${e.addPeriod}
+              </button>`:""}
         </div>
 
         <!-- save bar -->
         <div class="card-actions">
           <mwc-button raised .disabled=${this._saving} @click=${this._save}>
-            ${this._saving ? _t.saving : _t.save}
+            ${this._saving?e.saving:e.save}
           </mwc-button>
-          ${this._status
-            ? html`<span class="status ${statusOk ? "ok" : "err"}"
+          ${this._status?$`<span class="status ${t?"ok":"err"}"
                 >${this._status}</span
-              >`
-            : ""}
+              >`:""}
         </div>
       </ha-card>
-    `;
-  }
-}
+    `}};customElements.define("hinen-power-protection-card",X);
+/*! Bundled license information:
 
-/* ------------------------------------------------------------------ */
-/*  Register custom element                                            */
-/* ------------------------------------------------------------------ */
+@lit/reactive-element/css-tag.js:
+  (**
+   * @license
+   * Copyright 2019 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
 
-customElements.define("hinen-power-protection-card", HinenPowerProtectionCard);
+@lit/reactive-element/reactive-element.js:
+lit-html/lit-html.js:
+lit-element/lit-element.js:
+  (**
+   * @license
+   * Copyright 2017 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
+
+lit-html/is-server.js:
+  (**
+   * @license
+   * Copyright 2022 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
+*/

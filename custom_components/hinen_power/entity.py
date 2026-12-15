@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from hinen_open_api import HinenOpen
 from homeassistant.const import ATTR_SERIAL_NUMBER
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -34,7 +34,8 @@ class HinenDeviceEntity(CoordinatorEntity[HinenDataUpdateCoordinator]):
         self._device_id = device_id
         device_data = coordinator.data.get(device_id, {})
         self._attr_device_info = DeviceInfo(
-            entry_type=DeviceEntryType.SERVICE,
+            # None resets devices previously registered as services
+            entry_type=None,
             identifiers={(DOMAIN, f"{coordinator.config_entry.unique_id}_{device_id}")},
             manufacturer=MANUFACTURER,
             name=device_data.get(ATTR_DEVICE_NAME),

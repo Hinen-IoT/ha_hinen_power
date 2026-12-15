@@ -1,0 +1,15 @@
+{
+  "name": "hinen-power-frontend",
+  "private": true,
+  "description": "Build tooling for the Hinen Power Lovelace cards",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check"
+  },
+  "dependencies": {
+    "lit": "3.3.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

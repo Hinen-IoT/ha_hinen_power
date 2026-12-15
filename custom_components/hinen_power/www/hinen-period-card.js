@@ -1,496 +1,7 @@
-/**
- * Hinen Period Card — custom Lovelace card for charge/discharge time-period configuration.
- *
- * Supports all 20 periods with: enable switch, weekday toggles (Mon–Sun),
- * start/end time selection, power-rate % and stop-SOC % inputs, and a bulk
- * save button that calls the `hinen_power.set_period_times2` service.
- */
-
-import {
-  LitElement,
-  html,
-  css,
-} from "https://unpkg.com/lit-element@3.3.3/lit-element.js?module";
-
-/* ------------------------------------------------------------------ */
-/*  Card registration                                                  */
-/* ------------------------------------------------------------------ */
-
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "hinen-period-card",
-  name: "Hinen Period Card",
-  description:
-    "Charge/discharge time-period configuration card (supports CDPeriodTimes2 bulk save)",
-  preview: false,
-});
-
-/* ------------------------------------------------------------------ */
-/*  i18n helper — resolve labels from hass language                    */
-/* ------------------------------------------------------------------ */
-
-const I18N = {
-  en: {
-    cardTitle: "Charge/Discharge Period Config",
-    period: "Period",
-    enable: "Enable",
-    weekEnable: "Week Enable",
-    weekDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-    startTime: "Start Time",
-    endTime: "End Time",
-    to: "to",
-    params: "Parameters",
-    rate: "Power Rate (%)",
-    stopSoc: "Stop SOC (%)",
-    saving: "Saving…",
-    save: "Save to Device",
-    saveOk: "✓ Saved",
-    saveFail: "✗ Save failed: ",
-    loading: "Loading…",
-    noEntity: "Entity not found: ",
-    noDeviceId: "Cannot resolve device ID",
-    specsUnavailable:
-      "Device specs missing for: {fields}. Please restart HA or check device connection.",
-    addPeriod: "Add Period",
-    delete: "Delete",
-    errStartBeforeEnd: "start time must be before end time",
-    errOverlap: "overlap with period {other} on {weekday}",
-    errRateRange: "must be between {rate_min} and {rate_max}",
-    errSocRange: "must be between {soc_min} and {soc_max}",
-  },
-  zh: {
-    cardTitle: "充放电时段配置",
-    period: "时段",
-    enable: "启用",
-    weekEnable: "星期启用",
-    weekDays: ["一", "二", "三", "四", "五", "六", "日"],
-    startTime: "开始时间",
-    endTime: "结束时间",
-    to: "至",
-    params: "参数",
-    rate: "功率百分比 (%)",
-    stopSoc: "截止 SOC (%)",
-    saving: "保存中…",
-    save: "保存到设备",
-    saveOk: "✓ 保存成功",
-    saveFail: "✗ 保存失败：",
-    loading: "加载中…",
-    noEntity: "找不到实体：",
-    noDeviceId: "无法获取设备 ID",
-    specsUnavailable: "设备缺少规格信息：{fields}。请重启 HA 或检查设备连接。",
-    addPeriod: "添加时段",
-    delete: "删除",
-    errStartBeforeEnd: "开始时间必须在结束时间之前",
-    errOverlap: "与时段{other}在周{weekday}重叠",
-    errRateRange: "必须在 {rate_min} 到 {rate_max} 之间",
-    errSocRange: "必须在 {soc_min} 到 {soc_max} 之间",
-  },
-};
-
-function t(hass) {
-  const lang = (hass && hass.language) || "en";
-  if (lang.startsWith("zh")) return I18N.zh;
-  return I18N.en;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Card class                                                         */
-/* ------------------------------------------------------------------ */
-
-class HinenPeriodCard extends LitElement {
-  /* -------- reactive properties -------- */
-
-  static get properties() {
-    return {
-      hass: { type: Object },
-      config: { type: Object },
-      _periods: { state: true },
-      _saving: { state: true },
-      _status: { state: true },
-      _error: { state: true },
-      _deviceId: { state: true },
-      _weekSupport: { state: true },
-      _fieldSpecs: { state: true },
-    };
-  }
-
-  /* -------- constructor -------- */
-
-  constructor() {
-    super();
-    this.hass = null;
-    this.config = null;
-    this._periods = null;
-    this._saving = false;
-    this._status = "";
-    this._error = "";
-    this._deviceId = "";
-    this._weekSupport = true;
-  }
-
-  /* -------- lovelace config -------- */
-
-  setConfig(config) {
-    if (!config.entity) {
-      throw new Error(
-        'Missing required "entity" field (must point to the helper sensor)',
-      );
-    }
-
-    this.config = config;
-  }
-
-  getCardSize() {
-    return 4;
-  }
-
-  /* -------- hass setter (reactive bridge) -------- */
-
-  set hass(hass) {
-    this._hass = hass;
-
-    if (!this.config) return;
-
-    const entityId = this.config.entity;
-    const stateObj = hass.states[entityId];
-
-    if (!stateObj) {
-      this._error = `${t(hass).noEntity}${entityId}`;
-      this._periods = null;
-      return;
-    }
-
-    // Get API device ID from sensor attributes (not HA device registry)
-    const deviceId = stateObj.attributes.api_device_id;
-    if (!deviceId) {
-      this._error = hass.language?.startsWith?.("zh")
-        ? t(hass).noDeviceId
-        : t(hass).noDeviceId;
-      this._periods = null;
-      return;
-    }
-
-    this._error = this._deviceId !== deviceId ? "" : this._error;
-    this._deviceId = deviceId;
-
-    // Check if device supports week configuration
-    this._weekSupport = !!stateObj.attributes.cd_period_week_support;
-
-    // Read field specs from sensor attributes (e.g. periodTimeRate: {min:-100, max:100})
-    this._fieldSpecs = stateObj.attributes.field_specs || {};
-
-    // Check if required specs are available
-    const missingSpecs = this._getMissingSpecs();
-    if (missingSpecs.length > 0) {
-      const _t = t(hass);
-      this._error = _t.specsUnavailable.replace(
-        "{fields}",
-        missingSpecs.join(", "),
-      );
-      this._periods = null;
-      return;
-    }
-
-    // The helper sensor exposes cd_period_times2 as a state attribute
-    const raw = stateObj.attributes.cd_period_times2 || [];
-
-    // Only update if API data is actually different from local state
-    const newData = this._normalizePeriods(raw);
-    if (!this._isSamePeriods(this._periods, newData)) {
-      this._periods = newData;
-    }
-  }
-
-  _isSamePeriods(a, b) {
-    if (!a || !b) return false;
-    if (a.length !== b.length) return false;
-    return JSON.stringify(a) === JSON.stringify(b);
-  }
-
-  /** Check which required field specs are missing min/max. Returns array of field names. */
-  _getMissingSpecs() {
-    const required = ["periodTimeRate", "periodTimeStopSoc"];
-    return required.filter((field) => {
-      const spec = this._fieldSpecs[field] || {};
-      return spec.min == null || spec.max == null;
-    });
-  }
-
-  /** Read a spec value for a given field, with fallback. */
-  _spec(field, key, fallback) {
-    return this._fieldSpecs[field]?.[key] ?? fallback;
-  }
-
-  /* -------- private helpers -------- */
-
-  /** Normalise the raw periods array - keep actual data only, ensure at least 1. */
-  _normalizePeriods(periods) {
-    const empty = {
-      periodEnable: 0,
-      PeriodWeekEnable: "0,0,0,0,0,0,0",
-      periodTimeStart: 0,
-      periodTimeEnd: 0,
-      periodTimeRate: 0,
-      periodTimeStopSoc: 0,
-    };
-    // Only keep periods that have actual data (non-empty)
-    const result = (periods || [])
-      .filter(
-        (p) =>
-          p &&
-          (p.periodEnable === 1 ||
-            p.periodTimeStart > 0 ||
-            p.periodTimeEnd > 0),
-      )
-      .map((p) => ({ ...empty, ...p }));
-    // Ensure at least 1 period
-    if (result.length === 0) {
-      result.push({ ...empty });
-    }
-    return result;
-  }
-
-  /* -------- mutators -------- */
-
-  _toggleWeek(periodIndex, dayIdx) {
-    const period = this._periods[periodIndex];
-    const arr = period.PeriodWeekEnable.split(",").map(Number);
-    arr[dayIdx] = arr[dayIdx] ? 0 : 1;
-    this._updatePeriod(periodIndex, { PeriodWeekEnable: arr.join(",") });
-  }
-
-  _updatePeriod(index, patch) {
-    this._periods = [
-      ...this._periods.slice(0, index),
-      { ...this._periods[index], ...patch },
-      ...this._periods.slice(index + 1),
-    ];
-  }
-
-  _addPeriod() {
-    if (this._periods.length >= 20) {
-      return;
-    }
-    const empty = {
-      periodEnable: 0,
-      PeriodWeekEnable: "0,0,0,0,0,0,0",
-      periodTimeStart: 0,
-      periodTimeEnd: 0,
-      periodTimeRate: 0,
-      periodTimeStopSoc: 0,
-    };
-    this._periods = [...this._periods, { ...empty }];
-  }
-
-  _deletePeriod(index) {
-    if (this._periods.length <= 1) {
-      return;
-    }
-    this._periods = [
-      ...this._periods.slice(0, index),
-      ...this._periods.slice(index + 1),
-    ];
-  }
-
-  _minutesToTime(minutes) {
-    if (typeof minutes !== "number" || Number.isNaN(minutes)) minutes = 0;
-    minutes = Math.max(0, Math.min(1439, minutes));
-    const h = String(Math.floor(minutes / 60)).padStart(2, "0");
-    const m = String(minutes % 60).padStart(2, "0");
-    return `${h}:${m}`;
-  }
-
-  _timeToMinutes(timeStr) {
-    if (!timeStr || !/^\d{1,2}:\d{2}(:\d{2})?$/.test(timeStr)) return 0;
-    const parts = timeStr.split(":").map(Number);
-    return parts[0] * 60 + (parts[1] || 0);
-  }
-
-  async _save() {
-    this._saving = true;
-    this._status = "";
-    this.requestUpdate();
-
-    try {
-      // Frontend validation before sending to service
-      this._validatePeriods();
-
-      await this._hass.callService("hinen_power", "set_period_times2", {
-        device_id: this._deviceId,
-        periods: this._periods,
-      });
-      const _t = t(this._hass);
-      this._status = _t.saveOk;
-    } catch (err) {
-      const _t = t(this._hass);
-      this._status = _t.saveFail + (err.message || err);
-    } finally {
-      this._saving = false;
-      this.requestUpdate();
-      // Clear status message after 3 s
-      setTimeout(() => {
-        this._status = "";
-        this.requestUpdate();
-      }, 3000);
-    }
-  }
-
-  _validatePeriods() {
-    const _t = t(this._hass);
-
-    // Check each enabled period
-    for (let i = 0; i < this._periods.length; i++) {
-      const p = this._periods[i];
-      if (!p.periodEnable) continue;
-
-      // Rate range check using specs
-      const rateMin = this._spec("periodTimeRate", "min", -100);
-      const rateMax = this._spec("periodTimeRate", "max", 100);
-      if (p.periodTimeRate < rateMin || p.periodTimeRate > rateMax) {
-        throw new Error(
-          `${_t.period} ${i + 1}: Rate ${p.periodTimeRate} ${_t.errRateRange.replace("{rate_min}", rateMin).replace("{rate_max}", rateMax)}`,
-        );
-      }
-
-      // Stop SOC range check using specs
-      const socMin = this._spec("periodTimeStopSoc", "min", 0);
-      const socMax = this._spec("periodTimeStopSoc", "max", 100);
-      if (p.periodTimeStopSoc < socMin || p.periodTimeStopSoc > socMax) {
-        throw new Error(
-          `${_t.period} ${i + 1}: Stop SOC ${p.periodTimeStopSoc} ${_t.errSocRange.replace("{soc_min}", socMin).replace("{soc_max}", socMax)}`,
-        );
-      }
-
-      // Start time must be before end time
-      if (p.periodTimeStart >= p.periodTimeEnd) {
-        throw new Error(`${_t.period} ${i + 1}: ${_t.errStartBeforeEnd}`);
-      }
-
-      // Check overlap with other enabled periods
-      for (let j = i + 1; j < this._periods.length; j++) {
-        const other = this._periods[j];
-        if (!other.periodEnable) continue;
-
-        if (this._weekSupport) {
-          // Device supports week configuration, check weekday overlap
-          const week1 = p.PeriodWeekEnable.split(",").map(Number);
-          const week2 = other.PeriodWeekEnable.split(",").map(Number);
-
-          // Check if any common weekday
-          for (let dayIdx = 0; dayIdx < Math.min(week1.length, 7); dayIdx++) {
-            if (week1[dayIdx] === 1 && week2[dayIdx] === 1) {
-              // Common weekday found, check time overlap
-              if (
-                this._periodsHaveOverlap(
-                  p.periodTimeStart,
-                  p.periodTimeEnd,
-                  other.periodTimeStart,
-                  other.periodTimeEnd,
-                )
-              ) {
-                const errMsg = _t.errOverlap
-                  .replace("{other}", String(j + 1))
-                  .replace("{weekday}", _t.weekDays[dayIdx]);
-                throw new Error(`${_t.period} ${i + 1} ${errMsg}`);
-              }
-            }
-          }
-        } else {
-          // Device doesn't support week configuration, all periods are always enabled
-          // Just check time overlap
-          if (
-            this._periodsHaveOverlap(
-              p.periodTimeStart,
-              p.periodTimeEnd,
-              other.periodTimeStart,
-              other.periodTimeEnd,
-            )
-          ) {
-            const errMsg = _t.errOverlap
-              .replace("{other}", String(j + 1))
-              .replace("{weekday}", _t.weekDays[0]);
-            throw new Error(`${_t.period} ${i + 1} ${errMsg}`);
-          }
-        }
-      }
-    }
-  }
-
-  _periodsHaveOverlap(start1, end1, start2, end2) {
-    // Handle periods that cross midnight
-    if (start1 > end1) end1 += 1440;
-    if (start2 > end2) end2 += 1440;
-    return start1 < end2 && start2 < end1;
-  }
-
-  _validatePeriodRealtime(periodIdx) {
-    const _t = t(this._hass);
-    const p = this._periods[periodIdx];
-
-    // Only check enabled periods
-    if (p.periodEnable === 0) {
-      return "";
-    }
-
-    // Start time must be before end time
-    if (p.periodTimeStart >= p.periodTimeEnd && p.periodTimeEnd > 0) {
-      return _t.errStartBeforeEnd;
-    }
-
-    // Check overlap with other enabled periods
-    for (let j = 0; j < this._periods.length; j++) {
-      if (j === periodIdx) continue;
-      const other = this._periods[j];
-      if (other.periodEnable === 0) continue;
-
-      if (this._weekSupport) {
-        // Device supports week configuration, check weekday overlap
-        const week1 = p.PeriodWeekEnable.split(",").map(Number);
-        const week2 = other.PeriodWeekEnable.split(",").map(Number);
-
-        for (let dayIdx = 0; dayIdx < Math.min(week1.length, 7); dayIdx++) {
-          if (week1[dayIdx] === 1 && week2[dayIdx] === 1) {
-            // Common weekday found, check time overlap
-            if (
-              this._periodsHaveOverlap(
-                p.periodTimeStart,
-                p.periodTimeEnd,
-                other.periodTimeStart,
-                other.periodTimeEnd,
-              )
-            ) {
-              const errMsg = _t.errOverlap
-                .replace("{other}", String(j + 1))
-                .replace("{weekday}", _t.weekDays[dayIdx]);
-              return errMsg;
-            }
-          }
-        }
-      } else {
-        // No week support, just check time overlap
-        if (
-          this._periodsHaveOverlap(
-            p.periodTimeStart,
-            p.periodTimeEnd,
-            other.periodTimeStart,
-            other.periodTimeEnd,
-          )
-        ) {
-          const errMsg = _t.errOverlap
-            .replace("{other}", String(j + 1))
-            .replace("{weekday}", _t.weekDays[0]);
-          return errMsg;
-        }
-      }
-    }
-
-    return "";
-  }
-
-  /* -------- styles -------- */
-
-  static get styles() {
-    return css`
+/* Generated by `npm run build` from frontend/ - do not edit. */
+var U=globalThis,N=U.ShadowRoot&&(U.ShadyCSS===void 0||U.ShadyCSS.nativeShadow)&&"adoptedStyleSheets"in Document.prototype&&"replace"in CSSStyleSheet.prototype,z=Symbol(),Y=new WeakMap,A=class{constructor(e,t,i){if(this._$cssResult$=!0,i!==z)throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");this.cssText=e,this.t=t}get styleSheet(){let e=this.o,t=this.t;if(N&&e===void 0){let i=t!==void 0&&t.length===1;i&&(e=Y.get(t)),e===void 0&&((this.o=e=new CSSStyleSheet).replaceSync(this.cssText),i&&Y.set(t,e))}return e}toString(){return this.cssText}},ee=o=>new A(typeof o=="string"?o:o+"",void 0,z),j=(o,...e)=>{let t=o.length===1?o[0]:e.reduce((i,r,s)=>i+(n=>{if(n._$cssResult$===!0)return n.cssText;if(typeof n=="number")return n;throw Error("Value passed to 'css' function must be a 'css' function result: "+n+". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.")})(r)+o[s+1],o[0]);return new A(t,o,z)},te=(o,e)=>{if(N)o.adoptedStyleSheets=e.map(t=>t instanceof CSSStyleSheet?t:t.styleSheet);else for(let t of e){let i=document.createElement("style"),r=U.litNonce;r!==void 0&&i.setAttribute("nonce",r),i.textContent=t.cssText,o.appendChild(i)}},I=N?o=>o:o=>o instanceof CSSStyleSheet?(e=>{let t="";for(let i of e.cssRules)t+=i.cssText;return ee(t)})(o):o;var{is:$e,defineProperty:ve,getOwnPropertyDescriptor:be,getOwnPropertyNames:ye,getOwnPropertySymbols:Se,getPrototypeOf:we}=Object,H=globalThis,ie=H.trustedTypes,xe=ie?ie.emptyScript:"",Ee=H.reactiveElementPolyfillSupport,T=(o,e)=>o,W={toAttribute(o,e){switch(e){case Boolean:o=o?xe:null;break;case Object:case Array:o=o==null?o:JSON.stringify(o)}return o},fromAttribute(o,e){let t=o;switch(e){case Boolean:t=o!==null;break;case Number:t=o===null?null:Number(o);break;case Object:case Array:try{t=JSON.parse(o)}catch{t=null}}return t}},se=(o,e)=>!$e(o,e),re={attribute:!0,type:String,converter:W,reflect:!1,useDefault:!1,hasChanged:se};Symbol.metadata??=Symbol("metadata"),H.litPropertyMetadata??=new WeakMap;var f=class extends HTMLElement{static addInitializer(e){this._$Ei(),(this.l??=[]).push(e)}static get observedAttributes(){return this.finalize(),this._$Eh&&[...this._$Eh.keys()]}static createProperty(e,t=re){if(t.state&&(t.attribute=!1),this._$Ei(),this.prototype.hasOwnProperty(e)&&((t=Object.create(t)).wrapped=!0),this.elementProperties.set(e,t),!t.noAccessor){let i=Symbol(),r=this.getPropertyDescriptor(e,i,t);r!==void 0&&ve(this.prototype,e,r)}}static getPropertyDescriptor(e,t,i){let{get:r,set:s}=be(this.prototype,e)??{get(){return this[t]},set(n){this[t]=n}};return{get:r,set(n){let d=r?.call(this);s?.call(this,n),this.requestUpdate(e,d,i)},configurable:!0,enumerable:!0}}static getPropertyOptions(e){return this.elementProperties.get(e)??re}static _$Ei(){if(this.hasOwnProperty(T("elementProperties")))return;let e=we(this);e.finalize(),e.l!==void 0&&(this.l=[...e.l]),this.elementProperties=new Map(e.elementProperties)}static finalize(){if(this.hasOwnProperty(T("finalized")))return;if(this.finalized=!0,this._$Ei(),this.hasOwnProperty(T("properties"))){let t=this.properties,i=[...ye(t),...Se(t)];for(let r of i)this.createProperty(r,t[r])}let e=this[Symbol.metadata];if(e!==null){let t=litPropertyMetadata.get(e);if(t!==void 0)for(let[i,r]of t)this.elementProperties.set(i,r)}this._$Eh=new Map;for(let[t,i]of this.elementProperties){let r=this._$Eu(t,i);r!==void 0&&this._$Eh.set(r,t)}this.elementStyles=this.finalizeStyles(this.styles)}static finalizeStyles(e){let t=[];if(Array.isArray(e)){let i=new Set(e.flat(1/0).reverse());for(let r of i)t.unshift(I(r))}else e!==void 0&&t.push(I(e));return t}static _$Eu(e,t){let i=t.attribute;return i===!1?void 0:typeof i=="string"?i:typeof e=="string"?e.toLowerCase():void 0}constructor(){super(),this._$Ep=void 0,this.isUpdatePending=!1,this.hasUpdated=!1,this._$Em=null,this._$Ev()}_$Ev(){this._$ES=new Promise(e=>this.enableUpdating=e),this._$AL=new Map,this._$E_(),this.requestUpdate(),this.constructor.l?.forEach(e=>e(this))}addController(e){(this._$EO??=new Set).add(e),this.renderRoot!==void 0&&this.isConnected&&e.hostConnected?.()}removeController(e){this._$EO?.delete(e)}_$E_(){let e=new Map,t=this.constructor.elementProperties;for(let i of t.keys())this.hasOwnProperty(i)&&(e.set(i,this[i]),delete this[i]);e.size>0&&(this._$Ep=e)}createRenderRoot(){let e=this.shadowRoot??this.attachShadow(this.constructor.shadowRootOptions);return te(e,this.constructor.elementStyles),e}connectedCallback(){this.renderRoot??=this.createRenderRoot(),this.enableUpdating(!0),this._$EO?.forEach(e=>e.hostConnected?.())}enableUpdating(e){}disconnectedCallback(){this._$EO?.forEach(e=>e.hostDisconnected?.())}attributeChangedCallback(e,t,i){this._$AK(e,i)}_$ET(e,t){let i=this.constructor.elementProperties.get(e),r=this.constructor._$Eu(e,i);if(r!==void 0&&i.reflect===!0){let s=(i.converter?.toAttribute!==void 0?i.converter:W).toAttribute(t,i.type);this._$Em=e,s==null?this.removeAttribute(r):this.setAttribute(r,s),this._$Em=null}}_$AK(e,t){let i=this.constructor,r=i._$Eh.get(e);if(r!==void 0&&this._$Em!==r){let s=i.getPropertyOptions(r),n=typeof s.converter=="function"?{fromAttribute:s.converter}:s.converter?.fromAttribute!==void 0?s.converter:W;this._$Em=r;let d=n.fromAttribute(t,s.type);this[r]=d??this._$Ej?.get(r)??d,this._$Em=null}}requestUpdate(e,t,i,r=!1,s){if(e!==void 0){let n=this.constructor;if(r===!1&&(s=this[e]),i??=n.getPropertyOptions(e),!((i.hasChanged??se)(s,t)||i.useDefault&&i.reflect&&s===this._$Ej?.get(e)&&!this.hasAttribute(n._$Eu(e,i))))return;this.C(e,t,i)}this.isUpdatePending===!1&&(this._$ES=this._$EP())}C(e,t,{useDefault:i,reflect:r,wrapped:s},n){i&&!(this._$Ej??=new Map).has(e)&&(this._$Ej.set(e,n??t??this[e]),s!==!0||n!==void 0)||(this._$AL.has(e)||(this.hasUpdated||i||(t=void 0),this._$AL.set(e,t)),r===!0&&this._$Em!==e&&(this._$Eq??=new Set).add(e))}async _$EP(){this.isUpdatePending=!0;try{await this._$ES}catch(t){Promise.reject(t)}let e=this.scheduleUpdate();return e!=null&&await e,!this.isUpdatePending}scheduleUpdate(){return this.performUpdate()}performUpdate(){if(!this.isUpdatePending)return;if(!this.hasUpdated){if(this.renderRoot??=this.createRenderRoot(),this._$Ep){for(let[r,s]of this._$Ep)this[r]=s;this._$Ep=void 0}let i=this.constructor.elementProperties;if(i.size>0)for(let[r,s]of i){let{wrapped:n}=s,d=this[r];n!==!0||this._$AL.has(r)||d===void 0||this.C(r,void 0,s,d)}}let e=!1,t=this._$AL;try{e=this.shouldUpdate(t),e?(this.willUpdate(t),this._$EO?.forEach(i=>i.hostUpdate?.()),this.update(t)):this._$EM()}catch(i){throw e=!1,this._$EM(),i}e&&this._$AE(t)}willUpdate(e){}_$AE(e){this._$EO?.forEach(t=>t.hostUpdated?.()),this.hasUpdated||(this.hasUpdated=!0,this.firstUpdated(e)),this.updated(e)}_$EM(){this._$AL=new Map,this.isUpdatePending=!1}get updateComplete(){return this.getUpdateComplete()}getUpdateComplete(){return this._$ES}shouldUpdate(e){return!0}update(e){this._$Eq&&=this._$Eq.forEach(t=>this._$ET(t,this[t])),this._$EM()}updated(e){}firstUpdated(e){}};f.elementStyles=[],f.shadowRootOptions={mode:"open"},f[T("elementProperties")]=new Map,f[T("finalized")]=new Map,Ee?.({ReactiveElement:f}),(H.reactiveElementVersions??=[]).push("2.1.2");var K=globalThis,oe=o=>o,D=K.trustedTypes,ne=D?D.createPolicy("lit-html",{createHTML:o=>o}):void 0,he="$lit$",$=`lit$${Math.random().toFixed(9).slice(2)}$`,ue="?"+$,Ae=`<${ue}>`,S=document,P=()=>S.createComment(""),C=o=>o===null||typeof o!="object"&&typeof o!="function",Z=Array.isArray,Te=o=>Z(o)||typeof o?.[Symbol.iterator]=="function",L=`[ 	
+\f\r]`,k=/<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g,ae=/-->/g,de=/>/g,b=RegExp(`>|${L}(?:([^\\s"'>=/]+)(${L}*=${L}*(?:[^ 	
+\f\r"'\`<>=]|("|')|))|$)`,"g"),le=/'/g,pe=/"/g,me=/^(?:script|style|textarea|title)$/i,G=o=>(e,...t)=>({_$litType$:o,strings:e,values:t}),m=G(1),Ne=G(2),He=G(3),w=Symbol.for("lit-noChange"),h=Symbol.for("lit-nothing"),ce=new WeakMap,y=S.createTreeWalker(S,129);function _e(o,e){if(!Z(o)||!o.hasOwnProperty("raw"))throw Error("invalid template strings array");return ne!==void 0?ne.createHTML(e):e}var ke=(o,e)=>{let t=o.length-1,i=[],r,s=e===2?"<svg>":e===3?"<math>":"",n=k;for(let d=0;d<t;d++){let a=o[d],l,c,p=-1,u=0;for(;u<a.length&&(n.lastIndex=u,c=n.exec(a),c!==null);)u=n.lastIndex,n===k?c[1]==="!--"?n=ae:c[1]!==void 0?n=de:c[2]!==void 0?(me.test(c[2])&&(r=RegExp("</"+c[2],"g")),n=b):c[3]!==void 0&&(n=b):n===b?c[0]===">"?(n=r??k,p=-1):c[1]===void 0?p=-2:(p=n.lastIndex-c[2].length,l=c[1],n=c[3]===void 0?b:c[3]==='"'?pe:le):n===pe||n===le?n=b:n===ae||n===de?n=k:(n=b,r=void 0);let _=n===b&&o[d+1].startsWith("/>")?" ":"";s+=n===k?a+Ae:p>=0?(i.push(l),a.slice(0,p)+he+a.slice(p)+$+_):a+$+(p===-2?d:_)}return[_e(o,s+(o[t]||"<?>")+(e===2?"</svg>":e===3?"</math>":"")),i]},R=class o{constructor({strings:e,_$litType$:t},i){let r;this.parts=[];let s=0,n=0,d=e.length-1,a=this.parts,[l,c]=ke(e,t);if(this.el=o.createElement(l,i),y.currentNode=this.el.content,t===2||t===3){let p=this.el.content.firstChild;p.replaceWith(...p.childNodes)}for(;(r=y.nextNode())!==null&&a.length<d;){if(r.nodeType===1){if(r.hasAttributes())for(let p of r.getAttributeNames())if(p.endsWith(he)){let u=c[n++],_=r.getAttribute(p).split($),M=/([.?@])?(.*)/.exec(u);a.push({type:1,index:s,name:M[2],strings:_,ctor:M[1]==="."?q:M[1]==="?"?V:M[1]==="@"?F:E}),r.removeAttribute(p)}else p.startsWith($)&&(a.push({type:6,index:s}),r.removeAttribute(p));if(me.test(r.tagName)){let p=r.textContent.split($),u=p.length-1;if(u>0){r.textContent=D?D.emptyScript:"";for(let _=0;_<u;_++)r.append(p[_],P()),y.nextNode(),a.push({type:2,index:++s});r.append(p[u],P())}}}else if(r.nodeType===8)if(r.data===ue)a.push({type:2,index:s});else{let p=-1;for(;(p=r.data.indexOf($,p+1))!==-1;)a.push({type:7,index:s}),p+=$.length-1}s++}}static createElement(e,t){let i=S.createElement("template");return i.innerHTML=e,i}};function x(o,e,t=o,i){if(e===w)return e;let r=i!==void 0?t._$Co?.[i]:t._$Cl,s=C(e)?void 0:e._$litDirective$;return r?.constructor!==s&&(r?._$AO?.(!1),s===void 0?r=void 0:(r=new s(o),r._$AT(o,t,i)),i!==void 0?(t._$Co??=[])[i]=r:t._$Cl=r),r!==void 0&&(e=x(o,r._$AS(o,e.values),r,i)),e}var B=class{constructor(e,t){this._$AV=[],this._$AN=void 0,this._$AD=e,this._$AM=t}get parentNode(){return this._$AM.parentNode}get _$AU(){return this._$AM._$AU}u(e){let{el:{content:t},parts:i}=this._$AD,r=(e?.creationScope??S).importNode(t,!0);y.currentNode=r;let s=y.nextNode(),n=0,d=0,a=i[0];for(;a!==void 0;){if(n===a.index){let l;a.type===2?l=new O(s,s.nextSibling,this,e):a.type===1?l=new a.ctor(s,a.name,a.strings,this,e):a.type===6&&(l=new J(s,this,e)),this._$AV.push(l),a=i[++d]}n!==a?.index&&(s=y.nextNode(),n++)}return y.currentNode=S,r}p(e){let t=0;for(let i of this._$AV)i!==void 0&&(i.strings!==void 0?(i._$AI(e,i,t),t+=i.strings.length-2):i._$AI(e[t])),t++}},O=class o{get _$AU(){return this._$AM?._$AU??this._$Cv}constructor(e,t,i,r){this.type=2,this._$AH=h,this._$AN=void 0,this._$AA=e,this._$AB=t,this._$AM=i,this.options=r,this._$Cv=r?.isConnected??!0}get parentNode(){let e=this._$AA.parentNode,t=this._$AM;return t!==void 0&&e?.nodeType===11&&(e=t.parentNode),e}get startNode(){return this._$AA}get endNode(){return this._$AB}_$AI(e,t=this){e=x(this,e,t),C(e)?e===h||e==null||e===""?(this._$AH!==h&&this._$AR(),this._$AH=h):e!==this._$AH&&e!==w&&this._(e):e._$litType$!==void 0?this.$(e):e.nodeType!==void 0?this.T(e):Te(e)?this.k(e):this._(e)}O(e){return this._$AA.parentNode.insertBefore(e,this._$AB)}T(e){this._$AH!==e&&(this._$AR(),this._$AH=this.O(e))}_(e){this._$AH!==h&&C(this._$AH)?this._$AA.nextSibling.data=e:this.T(S.createTextNode(e)),this._$AH=e}$(e){let{values:t,_$litType$:i}=e,r=typeof i=="number"?this._$AC(e):(i.el===void 0&&(i.el=R.createElement(_e(i.h,i.h[0]),this.options)),i);if(this._$AH?._$AD===r)this._$AH.p(t);else{let s=new B(r,this),n=s.u(this.options);s.p(t),this.T(n),this._$AH=s}}_$AC(e){let t=ce.get(e.strings);return t===void 0&&ce.set(e.strings,t=new R(e)),t}k(e){Z(this._$AH)||(this._$AH=[],this._$AR());let t=this._$AH,i,r=0;for(let s of e)r===t.length?t.push(i=new o(this.O(P()),this.O(P()),this,this.options)):i=t[r],i._$AI(s),r++;r<t.length&&(this._$AR(i&&i._$AB.nextSibling,r),t.length=r)}_$AR(e=this._$AA.nextSibling,t){for(this._$AP?.(!1,!0,t);e!==this._$AB;){let i=oe(e).nextSibling;oe(e).remove(),e=i}}setConnected(e){this._$AM===void 0&&(this._$Cv=e,this._$AP?.(e))}},E=class{get tagName(){return this.element.tagName}get _$AU(){return this._$AM._$AU}constructor(e,t,i,r,s){this.type=1,this._$AH=h,this._$AN=void 0,this.element=e,this.name=t,this._$AM=r,this.options=s,i.length>2||i[0]!==""||i[1]!==""?(this._$AH=Array(i.length-1).fill(new String),this.strings=i):this._$AH=h}_$AI(e,t=this,i,r){let s=this.strings,n=!1;if(s===void 0)e=x(this,e,t,0),n=!C(e)||e!==this._$AH&&e!==w,n&&(this._$AH=e);else{let d=e,a,l;for(e=s[0],a=0;a<s.length-1;a++)l=x(this,d[i+a],t,a),l===w&&(l=this._$AH[a]),n||=!C(l)||l!==this._$AH[a],l===h?e=h:e!==h&&(e+=(l??"")+s[a+1]),this._$AH[a]=l}n&&!r&&this.j(e)}j(e){e===h?this.element.removeAttribute(this.name):this.element.setAttribute(this.name,e??"")}},q=class extends E{constructor(){super(...arguments),this.type=3}j(e){this.element[this.name]=e===h?void 0:e}},V=class extends E{constructor(){super(...arguments),this.type=4}j(e){this.element.toggleAttribute(this.name,!!e&&e!==h)}},F=class extends E{constructor(e,t,i,r,s){super(e,t,i,r,s),this.type=5}_$AI(e,t=this){if((e=x(this,e,t,0)??h)===w)return;let i=this._$AH,r=e===h&&i!==h||e.capture!==i.capture||e.once!==i.once||e.passive!==i.passive,s=e!==h&&(i===h||r);r&&this.element.removeEventListener(this.name,this,i),s&&this.element.addEventListener(this.name,this,e),this._$AH=e}handleEvent(e){typeof this._$AH=="function"?this._$AH.call(this.options?.host??this.element,e):this._$AH.handleEvent(e)}},J=class{constructor(e,t,i){this.element=e,this.type=6,this._$AN=void 0,this._$AM=t,this.options=i}get _$AU(){return this._$AM._$AU}_$AI(e){x(this,e)}};var Pe=K.litHtmlPolyfillSupport;Pe?.(R,O),(K.litHtmlVersions??=[]).push("3.3.3");var fe=(o,e,t)=>{let i=t?.renderBefore??e,r=i._$litPart$;if(r===void 0){let s=t?.renderBefore??null;i._$litPart$=r=new O(e.insertBefore(P(),s),s,void 0,t??{})}return r._$AI(o),r};var Q=globalThis,v=class extends f{constructor(){super(...arguments),this.renderOptions={host:this},this._$Do=void 0}createRenderRoot(){let e=super.createRenderRoot();return this.renderOptions.renderBefore??=e.firstChild,e}update(e){let t=this.render();this.hasUpdated||(this.renderOptions.isConnected=this.isConnected),super.update(e),this._$Do=fe(t,this.renderRoot,this.renderOptions)}connectedCallback(){super.connectedCallback(),this._$Do?.setConnected(!0)}disconnectedCallback(){super.disconnectedCallback(),this._$Do?.setConnected(!1)}render(){return w}};v._$litElement$=!0,v.finalized=!0,Q.litElementHydrateSupport?.({LitElement:v});var Ce=Q.litElementPolyfillSupport;Ce?.({LitElement:v});(Q.litElementVersions??=[]).push("4.2.2");window.customCards=window.customCards||[];window.customCards.push({type:"hinen-period-card",name:"Hinen Period Card",description:"Charge/discharge time-period configuration card (supports CDPeriodTimes2 bulk save)",preview:!1});var ge={en:{cardTitle:"Charge/Discharge Period Config",period:"Period",enable:"Enable",weekEnable:"Week Enable",weekDays:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"],startTime:"Start Time",endTime:"End Time",to:"to",params:"Parameters",rate:"Power Rate (%)",stopSoc:"Stop SOC (%)",saving:"Saving\u2026",save:"Save to Device",saveOk:"\u2713 Saved",saveFail:"\u2717 Save failed: ",loading:"Loading\u2026",noEntity:"Entity not found: ",noDeviceId:"Cannot resolve device ID",specsUnavailable:"Device specs missing for: {fields}. Please restart HA or check device connection.",addPeriod:"Add Period",delete:"Delete",errStartBeforeEnd:"start time must be before end time",errOverlap:"overlap with period {other} on {weekday}",errRateRange:"must be between {rate_min} and {rate_max}",errSocRange:"must be between {soc_min} and {soc_max}"},zh:{cardTitle:"\u5145\u653E\u7535\u65F6\u6BB5\u914D\u7F6E",period:"\u65F6\u6BB5",enable:"\u542F\u7528",weekEnable:"\u661F\u671F\u542F\u7528",weekDays:["\u4E00","\u4E8C","\u4E09","\u56DB","\u4E94","\u516D","\u65E5"],startTime:"\u5F00\u59CB\u65F6\u95F4",endTime:"\u7ED3\u675F\u65F6\u95F4",to:"\u81F3",params:"\u53C2\u6570",rate:"\u529F\u7387\u767E\u5206\u6BD4 (%)",stopSoc:"\u622A\u6B62 SOC (%)",saving:"\u4FDD\u5B58\u4E2D\u2026",save:"\u4FDD\u5B58\u5230\u8BBE\u5907",saveOk:"\u2713 \u4FDD\u5B58\u6210\u529F",saveFail:"\u2717 \u4FDD\u5B58\u5931\u8D25\uFF1A",loading:"\u52A0\u8F7D\u4E2D\u2026",noEntity:"\u627E\u4E0D\u5230\u5B9E\u4F53\uFF1A",noDeviceId:"\u65E0\u6CD5\u83B7\u53D6\u8BBE\u5907 ID",specsUnavailable:"\u8BBE\u5907\u7F3A\u5C11\u89C4\u683C\u4FE1\u606F\uFF1A{fields}\u3002\u8BF7\u91CD\u542F HA \u6216\u68C0\u67E5\u8BBE\u5907\u8FDE\u63A5\u3002",addPeriod:"\u6DFB\u52A0\u65F6\u6BB5",delete:"\u5220\u9664",errStartBeforeEnd:"\u5F00\u59CB\u65F6\u95F4\u5FC5\u987B\u5728\u7ED3\u675F\u65F6\u95F4\u4E4B\u524D",errOverlap:"\u4E0E\u65F6\u6BB5{other}\u5728\u5468{weekday}\u91CD\u53E0",errRateRange:"\u5FC5\u987B\u5728 {rate_min} \u5230 {rate_max} \u4E4B\u95F4",errSocRange:"\u5FC5\u987B\u5728 {soc_min} \u5230 {soc_max} \u4E4B\u95F4"}};function g(o){return(o&&o.language||"en").startsWith("zh")?ge.zh:ge.en}var X=class extends v{static get properties(){return{hass:{type:Object},config:{type:Object},_periods:{state:!0},_saving:{state:!0},_status:{state:!0},_error:{state:!0},_deviceId:{state:!0},_weekSupport:{state:!0},_fieldSpecs:{state:!0}}}constructor(){super(),this.hass=null,this.config=null,this._periods=null,this._saving=!1,this._status="",this._error="",this._deviceId="",this._weekSupport=!0}setConfig(e){if(!e.entity)throw new Error('Missing required "entity" field (must point to the helper sensor)');this.config=e}getCardSize(){return 4}set hass(e){if(this._hass=e,!this.config)return;let t=this.config.entity,i=e.states[t];if(!i){this._error=`${g(e).noEntity}${t}`,this._periods=null;return}let r=i.attributes.api_device_id;if(!r){this._error=(e.language?.startsWith?.("zh"),g(e).noDeviceId),this._periods=null;return}this._error=this._deviceId!==r?"":this._error,this._deviceId=r,this._weekSupport=!!i.attributes.cd_period_week_support,this._fieldSpecs=i.attributes.field_specs||{};let s=this._getMissingSpecs();if(s.length>0){let a=g(e);this._error=a.specsUnavailable.replace("{fields}",s.join(", ")),this._periods=null;return}let n=i.attributes.cd_period_times2||[],d=this._normalizePeriods(n);this._isSamePeriods(this._periods,d)||(this._periods=d)}_isSamePeriods(e,t){return!e||!t||e.length!==t.length?!1:JSON.stringify(e)===JSON.stringify(t)}_getMissingSpecs(){return["periodTimeRate","periodTimeStopSoc"].filter(t=>{let i=this._fieldSpecs[t]||{};return i.min==null||i.max==null})}_spec(e,t,i){return this._fieldSpecs[e]?.[t]??i}_normalizePeriods(e){let t={periodEnable:0,PeriodWeekEnable:"0,0,0,0,0,0,0",periodTimeStart:0,periodTimeEnd:0,periodTimeRate:0,periodTimeStopSoc:0},i=(e||[]).filter(r=>r&&(r.periodEnable===1||r.periodTimeStart>0||r.periodTimeEnd>0)).map(r=>({...t,...r}));return i.length===0&&i.push({...t}),i}_toggleWeek(e,t){let r=this._periods[e].PeriodWeekEnable.split(",").map(Number);r[t]=r[t]?0:1,this._updatePeriod(e,{PeriodWeekEnable:r.join(",")})}_updatePeriod(e,t){this._periods=[...this._periods.slice(0,e),{...this._periods[e],...t},...this._periods.slice(e+1)]}_addPeriod(){if(this._periods.length>=20)return;let e={periodEnable:0,PeriodWeekEnable:"0,0,0,0,0,0,0",periodTimeStart:0,periodTimeEnd:0,periodTimeRate:0,periodTimeStopSoc:0};this._periods=[...this._periods,{...e}]}_deletePeriod(e){this._periods.length<=1||(this._periods=[...this._periods.slice(0,e),...this._periods.slice(e+1)])}_minutesToTime(e){(typeof e!="number"||Number.isNaN(e))&&(e=0),e=Math.max(0,Math.min(1439,e));let t=String(Math.floor(e/60)).padStart(2,"0"),i=String(e%60).padStart(2,"0");return`${t}:${i}`}_timeToMinutes(e){if(!e||!/^\d{1,2}:\d{2}(:\d{2})?$/.test(e))return 0;let t=e.split(":").map(Number);return t[0]*60+(t[1]||0)}async _save(){this._saving=!0,this._status="",this.requestUpdate();try{this._validatePeriods(),await this._hass.callService("hinen_power","set_period_times2",{device_id:this._deviceId,periods:this._periods});let e=g(this._hass);this._status=e.saveOk}catch(e){let t=g(this._hass);this._status=t.saveFail+(e.message||e)}finally{this._saving=!1,this.requestUpdate(),setTimeout(()=>{this._status="",this.requestUpdate()},3e3)}}_validatePeriods(){let e=g(this._hass);for(let t=0;t<this._periods.length;t++){let i=this._periods[t];if(!i.periodEnable)continue;let r=this._spec("periodTimeRate","min",-100),s=this._spec("periodTimeRate","max",100);if(i.periodTimeRate<r||i.periodTimeRate>s)throw new Error(`${e.period} ${t+1}: Rate ${i.periodTimeRate} ${e.errRateRange.replace("{rate_min}",r).replace("{rate_max}",s)}`);let n=this._spec("periodTimeStopSoc","min",0),d=this._spec("periodTimeStopSoc","max",100);if(i.periodTimeStopSoc<n||i.periodTimeStopSoc>d)throw new Error(`${e.period} ${t+1}: Stop SOC ${i.periodTimeStopSoc} ${e.errSocRange.replace("{soc_min}",n).replace("{soc_max}",d)}`);if(i.periodTimeStart>=i.periodTimeEnd)throw new Error(`${e.period} ${t+1}: ${e.errStartBeforeEnd}`);for(let a=t+1;a<this._periods.length;a++){let l=this._periods[a];if(l.periodEnable){if(this._weekSupport){let c=i.PeriodWeekEnable.split(",").map(Number),p=l.PeriodWeekEnable.split(",").map(Number);for(let u=0;u<Math.min(c.length,7);u++)if(c[u]===1&&p[u]===1&&this._periodsHaveOverlap(i.periodTimeStart,i.periodTimeEnd,l.periodTimeStart,l.periodTimeEnd)){let _=e.errOverlap.replace("{other}",String(a+1)).replace("{weekday}",e.weekDays[u]);throw new Error(`${e.period} ${t+1} ${_}`)}}else if(this._periodsHaveOverlap(i.periodTimeStart,i.periodTimeEnd,l.periodTimeStart,l.periodTimeEnd)){let c=e.errOverlap.replace("{other}",String(a+1)).replace("{weekday}",e.weekDays[0]);throw new Error(`${e.period} ${t+1} ${c}`)}}}}}_periodsHaveOverlap(e,t,i,r){return e>t&&(t+=1440),i>r&&(r+=1440),e<r&&i<t}_validatePeriodRealtime(e){let t=g(this._hass),i=this._periods[e];if(i.periodEnable===0)return"";if(i.periodTimeStart>=i.periodTimeEnd&&i.periodTimeEnd>0)return t.errStartBeforeEnd;for(let r=0;r<this._periods.length;r++){if(r===e)continue;let s=this._periods[r];if(s.periodEnable!==0){if(this._weekSupport){let n=i.PeriodWeekEnable.split(",").map(Number),d=s.PeriodWeekEnable.split(",").map(Number);for(let a=0;a<Math.min(n.length,7);a++)if(n[a]===1&&d[a]===1&&this._periodsHaveOverlap(i.periodTimeStart,i.periodTimeEnd,s.periodTimeStart,s.periodTimeEnd))return t.errOverlap.replace("{other}",String(r+1)).replace("{weekday}",t.weekDays[a])}else if(this._periodsHaveOverlap(i.periodTimeStart,i.periodTimeEnd,s.periodTimeStart,s.periodTimeEnd))return t.errOverlap.replace("{other}",String(r+1)).replace("{weekday}",t.weekDays[0])}}return""}static get styles(){return j`
       :host {
         display: block;
       }
@@ -740,217 +251,157 @@ class HinenPeriodCard extends LitElement {
         background: rgba(244, 67, 54, 0.1);
         border-radius: 4px;
       }
-    `;
-  }
-
-  /* -------- render -------- */
-
-  render() {
-    const _t = t(this._hass);
-
-    if (this._error) {
-      return html`<ha-card>
+    `}render(){let e=g(this._hass);if(this._error)return m`<ha-card>
         <div class="error">${this._error}</div>
-      </ha-card>`;
-    }
-
-    if (!this._periods) {
-      return html`<ha-card>
-        <div class="loading">${_t.loading}</div>
-      </ha-card>`;
-    }
-
-    const statusOk = this._status.startsWith("✓");
-    const canAdd = this._periods.length < 20;
-    const canDelete = this._periods.length > 1;
-
-    return html`
+      </ha-card>`;if(!this._periods)return m`<ha-card>
+        <div class="loading">${e.loading}</div>
+      </ha-card>`;let t=this._status.startsWith("\u2713"),i=this._periods.length<20,r=this._periods.length>1;return m`
       <ha-card>
         <div class="card-header">
-          <span>${_t.cardTitle}</span>
+          <span>${e.cardTitle}</span>
         </div>
         <div class="card-content">
-          ${this._periods.map(
-            (period, idx) => html`
+          ${this._periods.map((s,n)=>m`
               <div class="period-card">
                 <div class="period-header">
-                  <span class="period-title">${_t.period} ${idx + 1}</span>
-                  ${canDelete
-                    ? html`<button
+                  <span class="period-title">${e.period} ${n+1}</span>
+                  ${r?m`<button
                         class="delete-btn"
-                        @click=${() => this._deletePeriod(idx)}
-                        title="${_t.delete}"
+                        @click=${()=>this._deletePeriod(n)}
+                        title="${e.delete}"
                       >
                         ×
-                      </button>`
-                    : ""}
+                      </button>`:""}
                 </div>
                 <div class="period-content">
                   <!-- enable -->
                   <div class="field">
                     <div class="enable-row">
-                      <span class="field-label">${_t.enable}</span>
+                      <span class="field-label">${e.enable}</span>
                       <ha-switch
-                        .checked=${period.periodEnable === 1}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            periodEnable: e.target.checked ? 1 : 0,
-                          })}
+                        .checked=${s.periodEnable===1}
+                        @change=${d=>this._updatePeriod(n,{periodEnable:d.target.checked?1:0})}
                       ></ha-switch>
                     </div>
                   </div>
 
                   <!-- weekdays -->
-                  ${this._weekSupport
-                    ? html`
+                  ${this._weekSupport?m`
                         <div class="field">
-                          <span class="field-label">${_t.weekEnable}</span>
+                          <span class="field-label">${e.weekEnable}</span>
                           <div class="week-days">
-                            ${_t.weekDays.map(
-                              (label, i) => html`
+                            ${e.weekDays.map((d,a)=>m`
                                 <button
-                                  class="wd ${period.PeriodWeekEnable.split(
-                                    ",",
-                                  )[i] === "1"
-                                    ? "on"
-                                    : ""}"
-                                  @click=${() => this._toggleWeek(idx, i)}
+                                  class="wd ${s.PeriodWeekEnable.split(",")[a]==="1"?"on":""}"
+                                  @click=${()=>this._toggleWeek(n,a)}
                                 >
-                                  ${label}
+                                  ${d}
                                 </button>
-                              `,
-                            )}
+                              `)}
                           </div>
                         </div>
-                      `
-                    : ""}
+                      `:""}
 
                   <!-- time range -->
                   <div class="time-row">
                     <div class="time-input-wrapper">
-                      <label class="time-label">${_t.startTime}</label>
+                      <label class="time-label">${e.startTime}</label>
                       <input
                         type="time"
                         class="time-input"
-                        .value=${this._minutesToTime(period.periodTimeStart)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            periodTimeStart: this._timeToMinutes(
-                              e.target.value,
-                            ),
-                          })}
+                        .value=${this._minutesToTime(s.periodTimeStart)}
+                        @change=${d=>this._updatePeriod(n,{periodTimeStart:this._timeToMinutes(d.target.value)})}
                       />
                     </div>
-                    <span class="time-divider">${_t.to}</span>
+                    <span class="time-divider">${e.to}</span>
                     <div class="time-input-wrapper">
-                      <label class="time-label">${_t.endTime}</label>
+                      <label class="time-label">${e.endTime}</label>
                       <input
                         type="time"
                         class="time-input"
-                        .value=${this._minutesToTime(period.periodTimeEnd)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            periodTimeEnd: this._timeToMinutes(e.target.value),
-                          })}
+                        .value=${this._minutesToTime(s.periodTimeEnd)}
+                        @change=${d=>this._updatePeriod(n,{periodTimeEnd:this._timeToMinutes(d.target.value)})}
                       />
                     </div>
                   </div>
-                  ${period.periodEnable === 1
-                    ? html`
-                        ${(() => {
-                          const overlapErr = this._validatePeriodRealtime(idx);
-                          return overlapErr
-                            ? html`<div class="field-error">
-                                ${_t.period} ${idx + 1}: ${overlapErr}
-                              </div>`
-                            : "";
-                        })()}
-                      `
-                    : ""}
+                  ${s.periodEnable===1?m`
+                        ${(()=>{let d=this._validatePeriodRealtime(n);return d?m`<div class="field-error">
+                                ${e.period} ${n+1}: ${d}
+                              </div>`:""})()}
+                      `:""}
 
                   <!-- rate / SOC -->
                   <div class="field">
-                    <span class="field-label">${_t.params}</span>
+                    <span class="field-label">${e.params}</span>
                     <div class="number-row">
                       <ha-textfield
-                        label="${_t.rate}"
+                        label="${e.rate}"
                         type="number"
-                        min=${this._spec("periodTimeRate", "min", -100)}
-                        max=${this._spec("periodTimeRate", "max", 100)}
-                        step=${this._spec("periodTimeRate", "step", 1)}
-                        validationMessage="${_t.errRateRange
-                          .replace(
-                            "{rate_min}",
-                            this._spec("periodTimeRate", "min", -100),
-                          )
-                          .replace(
-                            "{rate_max}",
-                            this._spec("periodTimeRate", "max", 100),
-                          )}"
-                        .value=${String(period.periodTimeRate)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            periodTimeRate: parseInt(e.target.value, 10) || 0,
-                          })}
+                        min=${this._spec("periodTimeRate","min",-100)}
+                        max=${this._spec("periodTimeRate","max",100)}
+                        step=${this._spec("periodTimeRate","step",1)}
+                        validationMessage="${e.errRateRange.replace("{rate_min}",this._spec("periodTimeRate","min",-100)).replace("{rate_max}",this._spec("periodTimeRate","max",100))}"
+                        .value=${String(s.periodTimeRate)}
+                        @change=${d=>this._updatePeriod(n,{periodTimeRate:parseInt(d.target.value,10)||0})}
                       ></ha-textfield>
                       <ha-textfield
-                        label="${_t.stopSoc}"
+                        label="${e.stopSoc}"
                         type="number"
-                        min=${this._spec("periodTimeStopSoc", "min", 0)}
-                        max=${this._spec("periodTimeStopSoc", "max", 100)}
-                        step=${this._spec("periodTimeStopSoc", "step", 1)}
-                        validationMessage="${_t.errSocRange
-                          .replace(
-                            "{soc_min}",
-                            this._spec("periodTimeStopSoc", "min", 0),
-                          )
-                          .replace(
-                            "{soc_max}",
-                            this._spec("periodTimeStopSoc", "max", 100),
-                          )}"
-                        .value=${String(period.periodTimeStopSoc)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            periodTimeStopSoc:
-                              parseInt(e.target.value, 10) || 0,
-                          })}
+                        min=${this._spec("periodTimeStopSoc","min",0)}
+                        max=${this._spec("periodTimeStopSoc","max",100)}
+                        step=${this._spec("periodTimeStopSoc","step",1)}
+                        validationMessage="${e.errSocRange.replace("{soc_min}",this._spec("periodTimeStopSoc","min",0)).replace("{soc_max}",this._spec("periodTimeStopSoc","max",100))}"
+                        .value=${String(s.periodTimeStopSoc)}
+                        @change=${d=>this._updatePeriod(n,{periodTimeStopSoc:parseInt(d.target.value,10)||0})}
                       ></ha-textfield>
                     </div>
                   </div>
                 </div>
               </div>
-            `,
-          )}
+            `)}
 
           <!-- add period button -->
-          ${canAdd
-            ? html`<button
+          ${i?m`<button
                 class="add-period-btn"
-                @click=${() => this._addPeriod()}
+                @click=${()=>this._addPeriod()}
               >
-                + ${_t.addPeriod}
-              </button>`
-            : ""}
+                + ${e.addPeriod}
+              </button>`:""}
         </div>
 
         <!-- save bar -->
         <div class="card-actions">
           <mwc-button raised .disabled=${this._saving} @click=${this._save}>
-            ${this._saving ? _t.saving : _t.save}
+            ${this._saving?e.saving:e.save}
           </mwc-button>
-          ${this._status
-            ? html`<span class="status ${statusOk ? "ok" : "err"}"
+          ${this._status?m`<span class="status ${t?"ok":"err"}"
                 >${this._status}</span
-              >`
-            : ""}
+              >`:""}
         </div>
       </ha-card>
-    `;
-  }
-}
+    `}};customElements.define("hinen-period-card",X);
+/*! Bundled license information:
 
-/* ------------------------------------------------------------------ */
-/*  Register custom element                                            */
-/* ------------------------------------------------------------------ */
+@lit/reactive-element/css-tag.js:
+  (**
+   * @license
+   * Copyright 2019 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
 
-customElements.define("hinen-period-card", HinenPeriodCard);
+@lit/reactive-element/reactive-element.js:
+lit-html/lit-html.js:
+lit-element/lit-element.js:
+  (**
+   * @license
+   * Copyright 2017 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
+
+lit-html/is-server.js:
+  (**
+   * @license
+   * Copyright 2022 Google LLC
+   * SPDX-License-Identifier: BSD-3-Clause
+   *)
+*/

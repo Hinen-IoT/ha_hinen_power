@@ -66,34 +66,24 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             device_id = device_info.id
             try:
                 async for device_detail in hinen_open.get_device_detail(device_id):
-                    res[device_detail.id] = {
+                    properties = {
+                        prop.identifier: prop for prop in device_detail.properties
+                    }
+                    device_data = {
                         ATTR_ID: device_detail.id,
                         ATTR_SERIAL_NUMBER: device_detail.serial_number,
                         ATTR_DEVICE_NAME: device_detail.device_name,
                         ATTR_STATUS: device_detail.status,
                         ATTR_ALERT_STATUS: device_detail.alert_status,
-                        **{
-                            key: {
-                                "value": next(
-                                    (
-                                        prop.value
-                                        for prop in device_detail.properties
-                                        if prop.identifier == identifier
-                                    ),
-                                    None,
-                                ),
-                                "specs": next(
-                                    (
-                                        prop.specs
-                                        for prop in device_detail.properties
-                                        if prop.identifier == identifier
-                                    ),
-                                    None,
-                                ),
-                            }
-                            for key, identifier in PROPERTIES.items()
-                        },
                     }
+                    for key, identifier in PROPERTIES.items():
+                        prop = properties.get(identifier)
+                        if prop is not None:
+                            device_data[key] = {
+                                "value": prop.value,
+                                "specs": prop.specs,
+                            }
+                    res[device_detail.id] = device_data
             except UnauthorizedError as err:
                 raise ConfigEntryAuthFailed(
                     translation_domain=DOMAIN,

@@ -34,7 +34,7 @@ If you have ideas for enhancements or new features, you are welcomed to [start a
 3. Make sure that your commit messages are descriptive and meaningful.
 4. Pull requests should be accompanied by a clear description of the problem and the solution.
 5. Update the documents if necessary.
-6. Run tests if they are available and ensure they pass.
+6. Run the tests and ensure they pass (see [Testing](#testing)).
 
 ## Pull Request Guidelines
 
@@ -42,13 +42,42 @@ Before submitting a pull request, please make sure that the following requiremen
 
 - Your pull request addresses a single issue or feature.
 - You have tested your changes locally.
-- Your code follows the project's [code style](#code-style). Run [`pylint`](https://github.com/google/pyink) over your code using this [pylintrc](../.pylintrc).
+- Your code follows the project's [code style](#code-style) and passes the checks listed there.
 - All existing tests pass, and you have added new tests if applicable.
 - Any dependent changes are documented.
+- CI runs hassfest, HACS validation, lint, tests, and frontend bundle checks.
 
 ## Code Style
 
-We follow [Google Style](https://google.github.io/styleguide/pyguide.html) for code style and formatting. Please make sure to adhere to this guideline in your contributions.
+We follow [Google Style](https://google.github.io/styleguide/pyguide.html) for code style and formatting. Run the following checks before submitting a pull request; they match CI:
+
+```bash
+pip install -r requirements-test.txt
+
+ruff check custom_components/hinen_power tests
+ruff format --check custom_components/hinen_power tests
+pylint custom_components/hinen_power/ --rcfile=.pylintrc
+```
+
+## Testing
+
+Tests live in `tests/components/hinen_power/` and run with `pytest`. Coverage must stay at or above 95%:
+
+```bash
+pytest tests/components/hinen_power -q --cov=custom_components/hinen_power
+```
+
+## Frontend Cards
+
+Lovelace card sources live in `frontend/`. Files under `custom_components/hinen_power/www/` are generated bundles; do not edit them. After changing the sources, rebuild and commit the bundles:
+
+```bash
+npm ci
+npm run build
+npm run check
+```
+
+CI rejects remote imports in `frontend/` and verifies that the committed bundles are up to date.
 
 ## Commit Message Format
 
@@ -90,10 +119,7 @@ footer: Optional. The footer is the place to reference GitHub issues and PRs tha
 
 ## Licensing
 
-When contributing to this project, you agree that your contributions will be licensed under the project's [LICENSE](../LICENSE.md).
-
-
-When you submit your first pull request, GitHub Action will prompt you to sign the Contributor License Agreement (CLA). Only after you sign the CLA, your pull request will be merged.
+When contributing to this project, you agree that your contributions will be licensed under the project's [LICENSE](./LICENSE).
 
 ## How to Get Help
 
