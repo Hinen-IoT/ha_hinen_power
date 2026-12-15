@@ -11,6 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hinen_power.const import (
     BATTERY_POWER,
+    CONF_DEVICES,
     DOMAIN,
     GENERATION_POWER,
 )
@@ -62,9 +63,11 @@ class MockHinen:
         yield _device_detail(device_id, self._properties.get(device_id))
 
 
-def _coordinator(hass, resource: MockHinen) -> HinenDataUpdateCoordinator:
+def _coordinator(
+    hass, resource: MockHinen, options: dict | None = None
+) -> HinenDataUpdateCoordinator:
     """Create a coordinator backed by a mock Hinen resource."""
-    entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=options or {})
     entry.add_to_hass(hass)
     auth = AsyncMock()
     auth.get_resource = AsyncMock(return_value=resource)
@@ -102,6 +105,30 @@ async def test_only_reported_properties_are_stored(hass) -> None:
     }
     assert BATTERY_POWER not in result["device_1"]
     assert GENERATION_POWER not in result["device_2"]
+
+
+async def test_only_selected_devices_are_fetched(hass) -> None:
+    """Only devices selected in options are fetched."""
+    coordinator = _coordinator(
+        hass,
+        MockHinen(["device_1", "device_2"]),
+        options={CONF_DEVICES: ["device_2"]},
+    )
+
+    result = await coordinator._async_update_data()
+
+    assert set(result) == {"device_2"}
+
+
+async def test_selection_without_matching_devices_returns_empty(hass) -> None:
+    """A selection with no matching account devices is not an update failure."""
+    coordinator = _coordinator(
+        hass,
+        MockHinen(["device_1"]),
+        options={CONF_DEVICES: ["missing"]},
+    )
+
+    assert await coordinator._async_update_data() == {}
 
 
 async def test_partial_device_failure_keeps_successful_devices(hass) -> None:

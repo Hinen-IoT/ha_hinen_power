@@ -18,6 +18,7 @@ from .const import (
     ATTR_ALERT_STATUS,
     ATTR_DEVICE_NAME,
     ATTR_STATUS,
+    CONF_DEVICES,
     DOMAIN,
     LOGGER,
     PROPERTIES,
@@ -62,7 +63,17 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 translation_key="update_failed",
             ) from err
 
-        for device_info in device_infos:
+        selected_devices = {
+            str(device_id)
+            for device_id in self.config_entry.options.get(CONF_DEVICES, [])
+        }
+        filtered_device_infos = [
+            device_info
+            for device_info in device_infos
+            if not selected_devices or str(device_info.id) in selected_devices
+        ]
+
+        for device_info in filtered_device_infos:
             device_id = device_info.id
             try:
                 async for device_detail in hinen_open.get_device_detail(device_id):
@@ -94,7 +105,7 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         if failed_devices:
             LOGGER.warning("Failed to update devices: %s", failed_devices)
-        if device_infos and not res:
+        if filtered_device_infos and not res:
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="update_failed",

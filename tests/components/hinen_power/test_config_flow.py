@@ -24,6 +24,7 @@ from custom_components.hinen_power.config_flow import (
 from custom_components.hinen_power.const import (
     ATTR_AUTH_LANGUAGE,
     ATTR_REGION_CODE,
+    CONF_DEVICES,
     DOMAIN,
 )
 
@@ -123,10 +124,17 @@ async def test_new_install_flow(hass) -> None:
         assert result["type"] is FlowResultType.EXTERNAL_STEP_DONE
 
         result = await hass.config_entries.flow.async_configure(result["flow_id"])
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "devices"
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_DEVICES: ["device_1"]}
+        )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Test Device"
     assert result["result"].unique_id == "account_1"
+    assert result["result"].options[CONF_DEVICES] == ["device_1"]
     assert CONF_CLIENT_ID not in result["result"].data[CONF_TOKEN]
     assert CONF_CLIENT_SECRET not in result["result"].data[CONF_TOKEN]
 
@@ -316,6 +324,30 @@ async def test_oauth_create_entry_reauth_updates_entry(hass) -> None:
 
     assert result["reason"] == "reauth_successful"
     flow._abort_if_unique_id_mismatch.assert_called_once()
+
+
+async def test_options_flow_updates_device_selection(hass) -> None:
+    """The options flow updates the selected devices."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        options={CONF_DEVICES: ["device_1"]},
+    )
+    entry.add_to_hass(hass)
+    auth = AsyncMock()
+    auth.get_resource = AsyncMock(return_value=MockHinen())
+    entry.runtime_data = SimpleNamespace(auth=auth)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+    with patch.object(hass.config_entries, "async_schedule_reload"):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_DEVICES: ["device_1"]}
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_DEVICES] == ["device_1"]
 
 
 async def _async_empty():

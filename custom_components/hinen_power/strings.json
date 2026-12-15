@@ -50,6 +50,16 @@
       "reauth_confirm": {
         "description": "The Hinen integration needs to re-authenticate your account",
         "title": "Authentication expired for {name}"
+      },
+      "devices": {
+        "title": "Select devices",
+        "description": "Select the Hinen devices to add to Home Assistant.",
+        "data": {
+          "devices": "Devices"
+        },
+        "data_description": {
+          "devices": "Only selected devices will be added. You can change this later in the integration options."
+        }
       }
     }
   },
@@ -259,6 +269,23 @@
     },
     "period_overlap": {
       "message": "Period {period} ({period_start} - {period_end}) overlaps with Period {conflict_period} ({conflict_start} - {conflict_end})"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Device selection",
+        "description": "Select the Hinen devices to include in Home Assistant.",
+        "data": {
+          "devices": "Devices"
+        },
+        "data_description": {
+          "devices": "New devices are not added automatically; update this list to include them."
+        }
+      }
+    },
+    "abort": {
+      "no_device": "No Hinen devices were found for this account."
     }
   }
 }

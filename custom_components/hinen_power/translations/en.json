@@ -50,6 +50,16 @@
                     "client_secret": ""
                 },
                 "title": "Hinen Power credentials"
+            },
+            "devices": {
+                "title": "Select devices",
+                "description": "Select the Hinen devices to add to Home Assistant.",
+                "data": {
+                    "devices": "Devices"
+                },
+                "data_description": {
+                    "devices": "Only selected devices will be added. You can change this later in the integration options."
+                }
             }
         }
     },
@@ -205,6 +215,23 @@
         },
         "soc_out_of_spec_range": {
             "message": "SOC value ({value}) for {entity} must be between {min} and {max}"
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Device selection",
+                "description": "Select the Hinen devices to include in Home Assistant.",
+                "data": {
+                    "devices": "Devices"
+                },
+                "data_description": {
+                    "devices": "New devices are not added automatically; update this list to include them."
+                }
+            }
+        },
+        "abort": {
+            "no_device": "No Hinen devices were found for this account."
         }
     }
 }

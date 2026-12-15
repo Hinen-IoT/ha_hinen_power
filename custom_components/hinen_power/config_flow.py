@@ -15,7 +15,9 @@ from homeassistant.components.application_credentials import (
 )
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
+    ConfigEntry,
     ConfigFlowResult,
+    OptionsFlowWithReload,
 )
 from homeassistant.const import (
     CONF_ACCESS_TOKEN,
@@ -23,12 +25,16 @@ from homeassistant.const import (
     CONF_CLIENT_SECRET,
     CONF_TOKEN,
 )
+from homeassistant.core import callback
 from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
     CountrySelector,
     CountrySelectorConfig,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
 )
 
 from . import application_credentials
@@ -37,6 +43,7 @@ from .const import (
     ATTR_ACCOUNT_ID,
     ATTR_AUTH_LANGUAGE,
     ATTR_REGION_CODE,
+    CONF_DEVICES,
     DEFAULT_HINEN_LANGUAGE,
     DOMAIN,
     FEEDBACK_URL_TEMPLATE,
@@ -57,6 +64,7 @@ class OAuth2FlowHandler(
 
     _data: dict[str, Any] = {}
     _title: str = ""
+    _device_options: list[SelectOptionDict] = []
 
     DOMAIN = DOMAIN
     VERSION = 2
@@ -77,6 +85,14 @@ class OAuth2FlowHandler(
     def logger(self) -> logging.Logger:
         """Return logger."""
         return logging.getLogger(__name__)
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: ConfigEntry,  # pylint: disable=unused-argument
+    ) -> HinenOptionsFlow:
+        """Return the options flow."""
+        return HinenOptionsFlow()
 
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
         """Handle a flow start."""
@@ -237,10 +253,14 @@ class OAuth2FlowHandler(
         if self.source != SOURCE_REAUTH:
             self._abort_if_unique_id_configured()
 
-            return self.async_create_entry(
-                title=self._title,
-                data=self._data,
-            )
+            self._device_options = [
+                SelectOptionDict(
+                    value=str(device_info.id),
+                    label=f"{device_info.device_name} ({device_info.serial_number})",
+                )
+                for device_info in device_infos
+            ]
+            return await self.async_step_devices()
 
         self._abort_if_unique_id_mismatch(
             reason="wrong_account",
@@ -248,3 +268,88 @@ class OAuth2FlowHandler(
         )
 
         return self.async_update_reload_and_abort(self._get_reauth_entry(), data=data)
+
+    async def async_step_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Select the devices to add."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title=self._title,
+                data=self._data,
+                options={CONF_DEVICES: user_input[CONF_DEVICES]},
+            )
+
+        return self.async_show_form(
+            step_id="devices",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_DEVICES): vol.All(
+                        SelectSelector(
+                            SelectSelectorConfig(
+                                options=self._device_options, multiple=True
+                            )
+                        ),
+                        vol.Length(min=1),
+                    )
+                }
+            ),
+        )
+
+
+class HinenOptionsFlow(OptionsFlowWithReload):
+    """Options flow for device selection."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Manage the selected devices."""
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        try:
+            resource = await self.config_entry.runtime_data.auth.get_resource()
+            device_infos = [
+                device_info async for device_info in resource.get_device_infos()
+            ]
+        except Exception as err:  # noqa: BLE001  pylint: disable=broad-exception-caught
+            LOGGER.error("Failed to fetch devices for options flow: %s", err)
+            return self.async_abort(reason="no_device")
+
+        if not device_infos:
+            return self.async_abort(reason="no_device")
+
+        device_ids = [str(device_info.id) for device_info in device_infos]
+        selected = [
+            device_id
+            for device_id in self.config_entry.options.get(CONF_DEVICES, device_ids)
+            if device_id in device_ids
+        ]
+        if not selected:
+            selected = device_ids
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_DEVICES, default=selected): vol.All(
+                        SelectSelector(
+                            SelectSelectorConfig(
+                                options=[
+                                    SelectOptionDict(
+                                        value=str(device_info.id),
+                                        label=(
+                                            f"{device_info.device_name} "
+                                            f"({device_info.serial_number})"
+                                        ),
+                                    )
+                                    for device_info in device_infos
+                                ],
+                                multiple=True,
+                            )
+                        ),
+                        vol.Length(min=1),
+                    )
+                }
+            ),
+        )

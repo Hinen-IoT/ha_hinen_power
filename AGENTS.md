@@ -17,6 +17,7 @@ Official Home Assistant custom integration for Hinen IoT smart power devices. Su
 - 20 charge/discharge periods and 6 power protection periods, configurable via services and Lovelace cards
 - Real-time power monitoring (generation, load, battery, grid)
 - Locally bundled Lovelace cards (no runtime CDN dependencies)
+- Device selection whitelist during setup and in integration options
 
 ## STRUCTURE
 
@@ -69,7 +70,8 @@ Official Home Assistant custom integration for Hinen IoT smart power devices. Su
 | OAuth/Auth changes | `auth_config.py`, `__init__.py` | Uses HA's OAuth2 flow |
 | New device properties | `const.py` → platform files | Map API names in PROPERTIES |
 | UI strings | `strings.json`, `translations/*.json` | English and Chinese |
-| Config flow | `config_flow.py` | OAuth2 redirect handling |
+| Config flow | `config_flow.py` | OAuth2 redirect handling, device selection |
+| Device selection | `config_flow.py`, `coordinator.py` | Whitelist in `entry.options["devices"]`; missing option includes all devices |
 | Data updates | `coordinator.py` | Cloud polling pattern |
 | Period services | `services.py`, `services.yaml` | `set_period_times2`, `set_power_protection_mode_time_period` |
 | Lovelace cards | `frontend/` (source), `www/` (built) | Never edit `www/` directly; run `npm run build` |
@@ -82,6 +84,7 @@ Official Home Assistant custom integration for Hinen IoT smart power devices. Su
 | Class | File | Purpose |
 |-------|------|---------|
 | `HinenDataUpdateCoordinator` | `coordinator.py` | Manages API polling, device data cache |
+| `HinenOptionsFlow` | `config_flow.py` | Updates the selected device whitelist |
 | `HinenPowerRuntimeData` | `coordinator.py` | Runtime data (coordinator + auth) |
 | `HinenDeviceEntity` | `entity.py` | Base entity with device info |
 | `AsyncConfigEntryAuth` | `auth_config.py` | OAuth2 token refresh |
