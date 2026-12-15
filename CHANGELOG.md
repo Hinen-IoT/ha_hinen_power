@@ -1,3 +1,23 @@
+## v1.2.0
+
+### Added
+
+- Add device selection during setup and in the integration options; only selected devices are polled
+- Add a local frontend build pipeline (esbuild) for the Lovelace cards
+- Add CI checks for remote imports and stale card bundles
+
+### Changed
+
+- Bundle the lit dependency into the Lovelace cards so they load only from the local Home Assistant instance
+- Create entities only for properties reported by each device
+- Existing entries without a device selection keep including all devices until the selection is updated
+
+### Fixed
+
+- Register Hinen devices as devices instead of services
+- Stop creating inverter-only entities on devices such as the Shelly Smart Meter
+- Correct documentation links and contributing instructions
+
 ## v1.1.2
 
 ### Added
