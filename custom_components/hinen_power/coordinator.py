@@ -36,6 +36,7 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> None:
         """Initialize the Hinen data coordinator."""
         self._auth = auth
+        self.account_device_ids: set[str] = set()
         super().__init__(
             hass,
             LOGGER,
@@ -63,6 +64,8 @@ class HinenDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 translation_domain=DOMAIN,
                 translation_key="update_failed",
             ) from err
+
+        self.account_device_ids = {str(device_info.id) for device_info in device_infos}
 
         selected_devices = {
             str(device_id)

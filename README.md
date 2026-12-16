@@ -93,6 +93,21 @@ To use this integration, you need to have a corresponding Hinen Solar account an
 4. If everything goes well, you will be redirected back to your Home Assistant instance and asked to select the devices to add.
 5. You can change the selected devices later in **Settings → Devices & services → Hinen Power → Configure**.
 
+# Upgrade from 1.1.x
+
+When upgrading from v1.1.2 to v1.2.0, the integration standardizes OAuth2 authentication and migrates config entries, entity unique IDs and device identifiers to account-based identifiers. Back up Home Assistant before updating.
+
+1. Create a full backup in **Settings → System → Backups → Create backup**.
+2. Optional: also keep a copy of `/config/custom_components/hinen_power/` (v1.1.2) and `/config/.storage/core.config_entries`, `core.entity_registry`, `core.device_registry` and `application_credentials` for troubleshooting. These files contain credentials and tokens; store them securely.
+3. Make sure you have your Hinen Client ID, Client Secret and account login details ready for reauthentication.
+4. Update the integration to v1.2.0 using your installation method (for example, switch to the `v1.2.0` tag and run `./install.sh`, or replace `custom_components/hinen_power` with the v1.2.0 release files), then restart Home Assistant.
+5. On startup, the config entry is migrated from version 1 to version 2. Check the logs: a successful migration logs `Migrated entry ... to account-based identifiers`; a failure logs `Cannot migrate entry ...` (for example, duplicate entries for the same account).
+6. If Home Assistant prompts for reauthentication, complete the OAuth2 flow. Existing entity IDs are expected to remain unchanged.
+7. Review the selected devices in **Settings → Devices & services → Hinen Power → Configure**, verify your entities and hard-refresh the browser to load the updated Lovelace cards.
+8. Entities that are not supported by a device (for example, inverter-only sensors on a smart meter) are no longer created; previously created entities remain in the entity registry and can be removed manually.
+
+If the upgrade fails or entities are missing, restore the full backup taken before upgrading. Do not only downgrade the integration files: the config entry, entity and device registries have already been migrated and must be restored together.
+
 # Custom Lovelace Cards
 
 The integration includes custom Lovelace cards for advanced configuration of time-period settings. These cards provide a user-friendly interface for managing charge/discharge periods and power protection mode settings.

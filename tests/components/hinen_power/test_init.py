@@ -23,6 +23,7 @@ def _entry() -> MockConfigEntry:
     """Return a new-format config entry."""
     return MockConfigEntry(
         domain=DOMAIN,
+        unique_id="account_1",
         data={
             "token": {
                 "access_token": "access-token",
@@ -130,14 +131,39 @@ async def test_unload_entry(hass) -> None:
         assert await async_unload_entry(hass, entry) is True
 
 
-async def test_delete_devices_removes_config_entry(hass) -> None:
-    """Device registry entries matching coordinator devices are updated."""
+async def test_delete_devices_keeps_current_devices(hass) -> None:
+    """Devices still present in the account are kept."""
     entry = _entry()
     coordinator = Mock()
-    coordinator.data = {"device_1": {}}
+    coordinator.account_device_ids = {"device_1"}
     device_registry = Mock()
     device_entry = Mock()
-    device_entry.identifiers = {(DOMAIN, "device_1")}
+    device_entry.identifiers = {(DOMAIN, "account_1_device_1")}
+    device_entry.id = "registry_device"
+
+    with (
+        patch(
+            "custom_components.hinen_power.dr.async_get",
+            return_value=device_registry,
+        ),
+        patch(
+            "custom_components.hinen_power.dr.async_entries_for_config_entry",
+            return_value=[device_entry],
+        ),
+    ):
+        await delete_devices(hass, entry, coordinator)
+
+    device_registry.async_update_device.assert_not_called()
+
+
+async def test_delete_devices_removes_stale_devices(hass) -> None:
+    """Devices no longer present in the account are removed."""
+    entry = _entry()
+    coordinator = Mock()
+    coordinator.account_device_ids = {"device_1"}
+    device_registry = Mock()
+    device_entry = Mock()
+    device_entry.identifiers = {(DOMAIN, "account_1_device_2")}
     device_entry.id = "registry_device"
 
     with (
@@ -156,6 +182,31 @@ async def test_delete_devices_removes_config_entry(hass) -> None:
         "registry_device",
         remove_config_entry_id=entry.entry_id,
     )
+
+
+async def test_delete_devices_ignores_other_integrations(hass) -> None:
+    """Devices shared with other integrations are not touched."""
+    entry = _entry()
+    coordinator = Mock()
+    coordinator.account_device_ids = {"device_1"}
+    device_registry = Mock()
+    device_entry = Mock()
+    device_entry.identifiers = {("other_domain", "account_1_device_2")}
+    device_entry.id = "registry_device"
+
+    with (
+        patch(
+            "custom_components.hinen_power.dr.async_get",
+            return_value=device_registry,
+        ),
+        patch(
+            "custom_components.hinen_power.dr.async_entries_for_config_entry",
+            return_value=[device_entry],
+        ),
+    ):
+        await delete_devices(hass, entry, coordinator)
+
+    device_registry.async_update_device.assert_not_called()
 
 
 async def test_legacy_token_requires_reauthentication(hass) -> None:

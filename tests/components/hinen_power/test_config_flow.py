@@ -11,7 +11,7 @@ from homeassistant.components.application_credentials import (
     async_import_client_credential,
 )
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, CONF_TOKEN
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -42,21 +42,30 @@ USER_INPUT = {
 class MockHinen:
     """Mock Hinen API client used by the config flow."""
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(
+        self,
+        *args,
+        devices: list[SimpleNamespace] | None = None,
+        **kwargs,
+    ) -> None:
         """Initialize the mock client."""
         self.args = args
         self.kwargs = kwargs
+        self._devices = devices or [
+            SimpleNamespace(
+                id="device_1",
+                device_name="Test Device",
+                serial_number="SN123",
+            )
+        ]
 
     async def set_user_authentication(self, *args, **kwargs) -> None:
         """Accept authentication."""
 
     async def get_device_infos(self):
-        """Yield a device under the account."""
-        yield SimpleNamespace(
-            id="device_1",
-            device_name="Test Device",
-            serial_number="SN123",
-        )
+        """Yield devices under the account."""
+        for device in self._devices:
+            yield device
 
 
 @pytest.fixture(autouse=True)
@@ -137,6 +146,37 @@ async def test_new_install_flow(hass) -> None:
     assert result["result"].options[CONF_DEVICES] == ["device_1"]
     assert CONF_CLIENT_ID not in result["result"].data[CONF_TOKEN]
     assert CONF_CLIENT_SECRET not in result["result"].data[CONF_TOKEN]
+
+
+@pytest.mark.usefixtures("current_request_with_host")
+async def test_device_selection_requires_at_least_one_device(hass) -> None:
+    """Submitting an empty device selection is rejected by the form schema."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input=USER_INPUT
+    )
+    with (
+        patch("custom_components.hinen_power.async_setup_entry", return_value=True),
+        patch(
+            "custom_components.hinen_power.config_flow.HinenOpen",
+            return_value=MockHinen(),
+        ),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"code": "mock-code"}
+        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"])
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "devices"
+
+        with pytest.raises(InvalidData) as exc_info:
+            await hass.config_entries.flow.async_configure(
+                result["flow_id"], {CONF_DEVICES: []}
+            )
+
+    assert CONF_DEVICES in exc_info.value.schema_errors
 
 
 @pytest.mark.usefixtures("current_request_with_host")
@@ -348,6 +388,28 @@ async def test_options_flow_updates_device_selection(hass) -> None:
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_DEVICES] == ["device_1"]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {CONF_DEVICES: []}, {CONF_DEVICES: ["removed_device"]}],
+)
+async def test_options_flow_defaults_to_all_devices(hass, options) -> None:
+    """Missing or stale options preselect all account devices."""
+    entry = MockConfigEntry(domain=DOMAIN, options=options)
+    entry.add_to_hass(hass)
+    devices = [
+        SimpleNamespace(id="device_1", device_name="Device 1", serial_number="SN1"),
+        SimpleNamespace(id="device_2", device_name="Device 2", serial_number="SN2"),
+    ]
+    auth = AsyncMock()
+    auth.get_resource = AsyncMock(return_value=MockHinen(devices=devices))
+    entry.runtime_data = SimpleNamespace(auth=auth)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+    assert result["data_schema"]({})[CONF_DEVICES] == ["device_1", "device_2"]
 
 
 async def _async_empty():

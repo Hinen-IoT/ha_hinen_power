@@ -1,22 +1,28 @@
 ## v1.2.0
 
+Important update: This release standardizes OAuth2 authentication and migrates config entries, entity unique IDs and device identifiers to account-based identifiers. Back up Home Assistant before upgrading; legacy credentials require reauthentication and the configuration entry is migrated to version 2. See "Upgrade from 1.1.x" in the README for backup and rollback steps.
+
 ### Added
 
-- Add device selection during setup and in the integration options; only selected devices are polled
 - Add a local frontend build pipeline (esbuild) for the Lovelace cards
 - Add CI checks for remote imports and stale card bundles
 
 ### Changed
 
+- Standardize OAuth2 authentication with application credentials, external callback and region selection
+- Migrate config entries, entity unique IDs and device identifiers to account-based identifiers; existing entity IDs are preserved (config entry version 1 to 2)
 - Bundle the lit dependency into the Lovelace cards so they load only from the local Home Assistant instance
 - Create entities only for properties reported by each device
+- Keep device selection in setup and options; require at least one device, preselect existing choices and reload the entry when options change
 - Existing entries without a device selection keep including all devices until the selection is updated
 
 ### Fixed
 
 - Register Hinen devices as devices instead of services
 - Stop creating inverter-only entities on devices such as the Shelly Smart Meter
+- Replace the deprecated `ATTR_SERIAL_NUMBER` constant from `homeassistant.const`
 - Correct documentation links and contributing instructions
+- Remove Hinen devices that are no longer present in the account from the device registry
 
 ## v1.1.2
 

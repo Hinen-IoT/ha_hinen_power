@@ -92,6 +92,21 @@ Hinen Power 集成允许您将海能设备接入到Home Assistant，对于你添
 4. 如果一切正常，会跳转回您的 Home Assistant 实例进行授权，并选择要添加的设备。
 5. 之后可在 **设置 → 设备与服务 → Hinen Power → 配置** 中修改已选设备。
 
+# 从 1.1.x 升级
+
+从 v1.1.2 升级到 v1.2.0 时，集成会标准化 OAuth2 认证，并将配置条目、实体 unique ID 和设备标识迁移为基于账号的标识。升级前请先备份 Home Assistant。
+
+1. 在 **设置 → 系统 → 备份 → 创建备份** 中创建完整备份。
+2. 可选：额外保存一份 `/config/custom_components/hinen_power/`（v1.1.2）以及 `/config/.storage/core.config_entries`、`core.entity_registry`、`core.device_registry`、`application_credentials` 用于排查问题。这些文件包含凭据和令牌，请妥善保管。
+3. 准备好您的 Hinen Client ID、Client Secret 和账号登录信息，以便重新认证。
+4. 按您的安装方式将集成更新到 v1.2.0（例如切换到 `v1.2.0` tag 后执行 `./install.sh`，或使用 v1.2.0 发布文件替换 `custom_components/hinen_power`），然后重启 Home Assistant。
+5. 启动时配置条目会从版本 1 迁移到版本 2。请查看日志：成功会记录 `Migrated entry ... to account-based identifiers`；失败会记录 `Cannot migrate entry ...`（例如同一账号存在重复条目）。
+6. 如果 Home Assistant 提示重新认证，请完成 OAuth2 认证流程。原有实体 ID 预期保持不变。
+7. 在 **设置 → 设备与服务 → Hinen Power → 配置** 中确认已选设备，检查实体，并硬刷新浏览器以加载更新后的 Lovelace 卡片。
+8. 设备不支持的实体（例如智能电表上的逆变器专属传感器）不会再创建；之前已创建的实体仍保留在实体注册表中，可手动删除。
+
+如果升级失败或实体异常，请恢复升级前创建的完整备份。不要只降级集成文件：配置条目、实体注册表和设备注册表已完成迁移，需要一起恢复。
+
 # 自定义 Lovelace 卡片
 
 集成包含了用于高级时段配置的自定义 Lovelace 卡片。这些卡片为用户提供了友好的界面来管理充放电时段和保电模式设置。

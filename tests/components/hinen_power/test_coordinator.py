@@ -82,6 +82,7 @@ async def test_fetches_all_devices(hass) -> None:
 
     assert set(result) == {"device_1", "device_2"}
     assert result["device_1"]["device_name"] == "Device device_1"
+    assert coordinator.account_device_ids == {"device_1", "device_2"}
 
 
 async def test_only_reported_properties_are_stored(hass) -> None:
@@ -118,6 +119,7 @@ async def test_only_selected_devices_are_fetched(hass) -> None:
     result = await coordinator._async_update_data()
 
     assert set(result) == {"device_2"}
+    assert coordinator.account_device_ids == {"device_1", "device_2"}
 
 
 async def test_selection_without_matching_devices_returns_empty(hass) -> None:

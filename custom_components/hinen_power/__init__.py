@@ -229,12 +229,21 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def delete_devices(
     hass: HomeAssistant, entry: ConfigEntry, coordinator: HinenDataUpdateCoordinator
 ) -> None:
-    """Delete all devices created by integration."""
-    device_ids = list(coordinator.data)
+    """Remove devices no longer present in the Hinen account."""
+    account_id = str(entry.unique_id or "")
+    if not account_id or not coordinator.account_device_ids:
+        return
+    expected_identifiers = {
+        (DOMAIN, f"{account_id}_{device_id}")
+        for device_id in coordinator.account_device_ids
+    }
     device_registry = dr.async_get(hass)
     dev_entries = dr.async_entries_for_config_entry(device_registry, entry.entry_id)
     for dev_entry in dev_entries:
-        if any(identifier[1] in device_ids for identifier in dev_entry.identifiers):
-            device_registry.async_update_device(
-                dev_entry.id, remove_config_entry_id=entry.entry_id
-            )
+        if not any(domain == DOMAIN for domain, _ in dev_entry.identifiers):
+            continue
+        if dev_entry.identifiers & expected_identifiers:
+            continue
+        device_registry.async_update_device(
+            dev_entry.id, remove_config_entry_id=entry.entry_id
+        )
