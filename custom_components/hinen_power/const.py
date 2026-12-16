@@ -35,6 +35,7 @@ ATTR_CLIENT_SECRET = "client_secret"
 ATTR_STATUS = "status"
 ATTR_ALERT_STATUS = "alert_status"
 ATTR_DEVICE_NAME = "device_name"
+ATTR_SERIAL_NUMBER = "serial_number"
 CONF_DEVICES = "devices"
 
 REGION_CODE = "regionCode"

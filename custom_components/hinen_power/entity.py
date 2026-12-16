@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from hinen_open_api import HinenOpen
-from homeassistant.const import ATTR_SERIAL_NUMBER
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import ATTR_DEVICE_NAME, DOMAIN, MANUFACTURER
+from .const import ATTR_DEVICE_NAME, ATTR_SERIAL_NUMBER, DOMAIN, MANUFACTURER
 from .coordinator import HinenDataUpdateCoordinator
 
 

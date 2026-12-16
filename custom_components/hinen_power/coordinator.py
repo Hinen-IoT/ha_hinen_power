@@ -8,7 +8,7 @@ from typing import Any
 
 from hinen_open_api.exceptions import HinenBackendError, UnauthorizedError
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ID, ATTR_SERIAL_NUMBER
+from homeassistant.const import ATTR_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -17,6 +17,7 @@ from .auth_config import AsyncConfigEntryAuth
 from .const import (
     ATTR_ALERT_STATUS,
     ATTR_DEVICE_NAME,
+    ATTR_SERIAL_NUMBER,
     ATTR_STATUS,
     CONF_DEVICES,
     DOMAIN,
