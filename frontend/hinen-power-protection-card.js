@@ -487,9 +487,30 @@ class HinenPowerProtectionCard extends LitElement {
         gap: 12px;
         flex-wrap: wrap;
       }
-      .number-row ha-textfield {
+      .number-input-wrapper {
+        display: flex;
+        flex-direction: column;
         flex: 1;
         min-width: 120px;
+      }
+      .number-label {
+        font-size: 12px;
+        color: var(--secondary-text-color, #727272);
+        margin-bottom: 4px;
+      }
+      .number-input {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 8px;
+        border: 1px solid var(--divider-color, #e0e0e0);
+        border-radius: 4px;
+        background: var(--card-background-color, #fff);
+        color: var(--primary-text-color, #212121);
+        font-size: 14px;
+      }
+      .number-input:focus {
+        outline: none;
+        border-color: var(--primary-color, #03a9f4);
       }
 
       /* ---- card-actions ---- */
@@ -501,8 +522,19 @@ class HinenPowerProtectionCard extends LitElement {
         padding: 12px 16px;
         border-top: 1px solid var(--divider-color, #e0e0e0);
       }
-      .card-actions mwc-button {
-        --mdc-theme-primary: var(--primary-color, #03a9f4);
+      .save-btn {
+        padding: 8px 16px;
+        border: none;
+        border-radius: 4px;
+        background: var(--primary-color, #03a9f4);
+        color: var(--primary-button-text-color, var(--text-primary-color, #fff));
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .save-btn:disabled {
+        opacity: 0.6;
+        cursor: default;
       }
 
       .status {
@@ -617,48 +649,36 @@ class HinenPowerProtectionCard extends LitElement {
                   <!-- SOC / Power -->
                   <div class="field">
                     <div class="number-row">
-                      <ha-textfield
-                        label="${_t.soc}"
-                        type="number"
-                        min=${this._spec("PeriodSOC", "min", 0)}
-                        max=${this._spec("PeriodSOC", "max", 100)}
-                        step=${this._spec("PeriodSOC", "step", 1)}
-                        validationMessage="${_t.errSocRange
-                          .replace(
-                            "{soc_min}",
-                            this._spec("PeriodSOC", "min", 0),
-                          )
-                          .replace(
-                            "{soc_max}",
-                            this._spec("PeriodSOC", "max", 100),
-                          )}"
-                        .value=${String(period.PeriodSOC)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            PeriodSOC: parseInt(e.target.value, 10) || 0,
-                          })}
-                      ></ha-textfield>
-                      <ha-textfield
-                        label="${_t.power}"
-                        type="number"
-                        min=${this._spec("PeriodPower", "min", 0)}
-                        max=${this._spec("PeriodPower", "max", 12000)}
-                        step=${this._spec("PeriodPower", "step", 1)}
-                        validationMessage="${_t.errPowerRange
-                          .replace(
-                            "{power_min}",
-                            this._spec("PeriodPower", "min", 0),
-                          )
-                          .replace(
-                            "{power_max}",
-                            this._spec("PeriodPower", "max", 12000),
-                          )}"
-                        .value=${String(period.PeriodPower)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            PeriodPower: parseInt(e.target.value, 10) || 0,
-                          })}
-                      ></ha-textfield>
+                      <div class="number-input-wrapper">
+                        <label class="number-label">${_t.soc}</label>
+                        <input
+                          type="number"
+                          class="number-input"
+                          min=${this._spec("PeriodSOC", "min", 0)}
+                          max=${this._spec("PeriodSOC", "max", 100)}
+                          step=${this._spec("PeriodSOC", "step", 1)}
+                          .value=${String(period.PeriodSOC)}
+                          @change=${(e) =>
+                            this._updatePeriod(idx, {
+                              PeriodSOC: parseInt(e.target.value, 10) || 0,
+                            })}
+                        />
+                      </div>
+                      <div class="number-input-wrapper">
+                        <label class="number-label">${_t.power}</label>
+                        <input
+                          type="number"
+                          class="number-input"
+                          min=${this._spec("PeriodPower", "min", 0)}
+                          max=${this._spec("PeriodPower", "max", 12000)}
+                          step=${this._spec("PeriodPower", "step", 1)}
+                          .value=${String(period.PeriodPower)}
+                          @change=${(e) =>
+                            this._updatePeriod(idx, {
+                              PeriodPower: parseInt(e.target.value, 10) || 0,
+                            })}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -679,9 +699,13 @@ class HinenPowerProtectionCard extends LitElement {
 
         <!-- save bar -->
         <div class="card-actions">
-          <mwc-button raised .disabled=${this._saving} @click=${this._save}>
+          <button
+            class="save-btn"
+            ?disabled=${this._saving}
+            @click=${this._save}
+          >
             ${this._saving ? _t.saving : _t.save}
-          </mwc-button>
+          </button>
           ${this._status
             ? html`<span class="status ${statusOk ? "ok" : "err"}"
                 >${this._status}</span

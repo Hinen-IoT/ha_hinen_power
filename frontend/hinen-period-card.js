@@ -682,9 +682,30 @@ class HinenPeriodCard extends LitElement {
         gap: 12px;
         flex-wrap: wrap;
       }
-      .number-row ha-textfield {
+      .number-input-wrapper {
+        display: flex;
+        flex-direction: column;
         flex: 1;
         min-width: 120px;
+      }
+      .number-label {
+        font-size: 12px;
+        color: var(--secondary-text-color, #727272);
+        margin-bottom: 4px;
+      }
+      .number-input {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 8px;
+        border: 1px solid var(--divider-color, #e0e0e0);
+        border-radius: 4px;
+        background: var(--card-background-color, #fff);
+        color: var(--primary-text-color, #212121);
+        font-size: 14px;
+      }
+      .number-input:focus {
+        outline: none;
+        border-color: var(--primary-color, #03a9f4);
       }
 
       /* ---- card-actions ---- */
@@ -696,8 +717,19 @@ class HinenPeriodCard extends LitElement {
         padding: 12px 16px;
         border-top: 1px solid var(--divider-color, #e0e0e0);
       }
-      .card-actions mwc-button {
-        --mdc-theme-primary: var(--primary-color, #03a9f4);
+      .save-btn {
+        padding: 8px 16px;
+        border: none;
+        border-radius: 4px;
+        background: var(--primary-color, #03a9f4);
+        color: var(--primary-button-text-color, var(--text-primary-color, #fff));
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .save-btn:disabled {
+        opacity: 0.6;
+        cursor: default;
       }
 
       .status {
@@ -868,49 +900,37 @@ class HinenPeriodCard extends LitElement {
                   <div class="field">
                     <span class="field-label">${_t.params}</span>
                     <div class="number-row">
-                      <ha-textfield
-                        label="${_t.rate}"
-                        type="number"
-                        min=${this._spec("periodTimeRate", "min", -100)}
-                        max=${this._spec("periodTimeRate", "max", 100)}
-                        step=${this._spec("periodTimeRate", "step", 1)}
-                        validationMessage="${_t.errRateRange
-                          .replace(
-                            "{rate_min}",
-                            this._spec("periodTimeRate", "min", -100),
-                          )
-                          .replace(
-                            "{rate_max}",
-                            this._spec("periodTimeRate", "max", 100),
-                          )}"
-                        .value=${String(period.periodTimeRate)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            periodTimeRate: parseInt(e.target.value, 10) || 0,
-                          })}
-                      ></ha-textfield>
-                      <ha-textfield
-                        label="${_t.stopSoc}"
-                        type="number"
-                        min=${this._spec("periodTimeStopSoc", "min", 0)}
-                        max=${this._spec("periodTimeStopSoc", "max", 100)}
-                        step=${this._spec("periodTimeStopSoc", "step", 1)}
-                        validationMessage="${_t.errSocRange
-                          .replace(
-                            "{soc_min}",
-                            this._spec("periodTimeStopSoc", "min", 0),
-                          )
-                          .replace(
-                            "{soc_max}",
-                            this._spec("periodTimeStopSoc", "max", 100),
-                          )}"
-                        .value=${String(period.periodTimeStopSoc)}
-                        @change=${(e) =>
-                          this._updatePeriod(idx, {
-                            periodTimeStopSoc:
-                              parseInt(e.target.value, 10) || 0,
-                          })}
-                      ></ha-textfield>
+                      <div class="number-input-wrapper">
+                        <label class="number-label">${_t.rate}</label>
+                        <input
+                          type="number"
+                          class="number-input"
+                          min=${this._spec("periodTimeRate", "min", -100)}
+                          max=${this._spec("periodTimeRate", "max", 100)}
+                          step=${this._spec("periodTimeRate", "step", 1)}
+                          .value=${String(period.periodTimeRate)}
+                          @change=${(e) =>
+                            this._updatePeriod(idx, {
+                              periodTimeRate: parseInt(e.target.value, 10) || 0,
+                            })}
+                        />
+                      </div>
+                      <div class="number-input-wrapper">
+                        <label class="number-label">${_t.stopSoc}</label>
+                        <input
+                          type="number"
+                          class="number-input"
+                          min=${this._spec("periodTimeStopSoc", "min", 0)}
+                          max=${this._spec("periodTimeStopSoc", "max", 100)}
+                          step=${this._spec("periodTimeStopSoc", "step", 1)}
+                          .value=${String(period.periodTimeStopSoc)}
+                          @change=${(e) =>
+                            this._updatePeriod(idx, {
+                              periodTimeStopSoc:
+                                parseInt(e.target.value, 10) || 0,
+                            })}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -931,9 +951,13 @@ class HinenPeriodCard extends LitElement {
 
         <!-- save bar -->
         <div class="card-actions">
-          <mwc-button raised .disabled=${this._saving} @click=${this._save}>
+          <button
+            class="save-btn"
+            ?disabled=${this._saving}
+            @click=${this._save}
+          >
             ${this._saving ? _t.saving : _t.save}
-          </mwc-button>
+          </button>
           ${this._status
             ? html`<span class="status ${statusOk ? "ok" : "err"}"
                 >${this._status}</span

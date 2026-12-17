@@ -23,6 +23,7 @@ Important update: This release standardizes OAuth2 authentication and migrates c
 - Replace the deprecated `ATTR_SERIAL_NUMBER` constant from `homeassistant.const`
 - Correct documentation links and contributing instructions
 - Remove Hinen devices that are no longer present in the account from the device registry
+- Replace removed Home Assistant frontend components in the Lovelace cards so numeric fields and save buttons render on current Home Assistant versions
 
 ## v1.1.2
 
